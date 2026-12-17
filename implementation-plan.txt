@@ -1821,6 +1821,14 @@ PROGRESS LOG
             Initialized a git repository and committed the surviving baseline
             before repairs. Full pytest suite: 175 passed, 1 skipped (optional
             3D backend). Manual UDB/GLX/source-port QA remains open.
+2026-12-16  Fixed 3D visual-mode mouse look. MouseCapture was issuing its own
+            XGrabPointer from a separate Xlib connection, which diverted pointer
+            motion away from Tk. Capture now follows the documented design: Tk
+            keeps the local grab and receives all events, while Xlib only hides
+            the cursor (XDefineCursor) and recenters the pointer after motion.
+            Verified with real X pointer warps (yaw/pitch update) and added a
+            regression test that forbids an Xlib pointer grab. Full suite:
+            177 passed, 1 optional-3D skip.
 
 --------------------------------------------------------------------------------
 APPENDIX A - DOOM BINARY STRUCTURES (LITTLE-ENDIAN)

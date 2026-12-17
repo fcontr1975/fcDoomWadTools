@@ -885,3 +885,10 @@ R8. Existing tests encode old behaviour (green sector fill, bracket direction,
             geometry, and coplanar thing/floor picking prefers the floor.
             Recreated udb-parity-checklist.txt for the manual side-by-side
             pass. Full test suite green (175 passed, 1 optional-3D skip).
+2026-12-16  Fixed 3D mouse look after the recovery audit. The old code grabbed
+            the X pointer from MouseCapture's own Xlib connection, so Tk never
+            received motion events. Capture now relies on Tk's local grab and
+            uses Xlib only to hide the cursor and recenter it (matching the
+            original parity design). Real X warp verification updates yaw and
+            pitch; a regression test asserts no Xlib pointer grab is used.
+            Suite: 177 passed, 1 optional-3D skip.

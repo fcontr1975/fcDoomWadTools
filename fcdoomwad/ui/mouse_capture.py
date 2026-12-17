@@ -1,23 +1,19 @@
 """Relative mouse capture for the 3D visual mode (X11/Xlib).
 
-Tk can confine the pointer to a widget but cannot hide and repeatedly recenter
-it for relative mouse-look. This small wrapper grabs the X pointer, hides it
-with a blank cursor, and warps it back to the view centre after each motion
-event. It degrades to a no-op on systems without libX11.
+Tk's local grab keeps pointer buttons and motion flowing to the canvas while
+the view is active. This small wrapper adds what Tk cannot do: it hides the
+pointer with a blank X cursor and warps it back to the view centre after each
+motion event. It degrades to a no-op on systems without libX11.
+
+Do not grab the pointer with Xlib here. Tk owns the event routing for the
+canvas; an XGrabPointer from this separate X connection would redirect motion
+events away from Tk and mouse-look would stop working.
 """
 
 from __future__ import annotations
 
 import ctypes
 import ctypes.util
-from typing import Optional
-
-PointerMotionMask = 1 << 6
-ButtonPressMask = 1 << 2
-ButtonReleaseMask = 1 << 3
-GrabModeAsync = 1
-GrabSuccess = 0
-CurrentTime = 0
 
 
 class _XColor(ctypes.Structure):
@@ -36,8 +32,6 @@ class MouseCapture:
         self.display = None
         self.window = 0
         self.cursor = 0
-        self._source = 0
-        self._mask = 0
         self._x11 = None
         self._available = False
         self._load()
@@ -52,19 +46,12 @@ class MouseCapture:
             x11.XOpenDisplay.restype = ctypes.c_void_p
             x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
             x11.XFlush.argtypes = [ctypes.c_void_p]
-            x11.XGrabPointer.argtypes = [
-                ctypes.c_void_p,
-                ctypes.c_ulong,
-                ctypes.c_int,
-                ctypes.c_uint,
-                ctypes.c_int,
-                ctypes.c_int,
-                ctypes.c_ulong,
-                ctypes.c_ulong,
-                ctypes.c_ulong,
+            x11.XDefineCursor.argtypes = [
+                ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong,
             ]
-            x11.XGrabPointer.restype = ctypes.c_int
-            x11.XUngrabPointer.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+            x11.XDefineCursor.restype = ctypes.c_int
+            x11.XUndefineCursor.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+            x11.XUndefineCursor.restype = ctypes.c_int
             x11.XWarpPointer.argtypes = [
                 ctypes.c_void_p,
                 ctypes.c_ulong,
@@ -135,8 +122,6 @@ class MouseCapture:
         x11.XFreePixmap(display, mask)
         if cursor:
             self.cursor = cursor
-            self._source = source
-            self._mask = mask
 
     def capture(self, window: int, width: int, height: int) -> bool:
         if not self._available or not self.display:
@@ -145,21 +130,9 @@ class MouseCapture:
             x11 = self._x11
             assert x11 is not None
             self._make_cursor(x11, self.display, window)
-            mask = PointerMotionMask | ButtonPressMask | ButtonReleaseMask
-            result = x11.XGrabPointer(
-                self.display,
-                window,
-                0,
-                mask,
-                GrabModeAsync,
-                GrabModeAsync,
-                window,
-                self.cursor,
-                CurrentTime,
-            )
-            if result != GrabSuccess:
-                return False
             self.window = window
+            if self.cursor:
+                x11.XDefineCursor(self.display, window, self.cursor)
             x11.XWarpPointer(
                 self.display,
                 0,
@@ -204,7 +177,8 @@ class MouseCapture:
         try:
             x11 = self._x11
             assert x11 is not None
-            x11.XUngrabPointer(self.display, CurrentTime)
+            if self.window:
+                x11.XUndefineCursor(self.display, self.window)
             if self.cursor:
                 x11.XFreeCursor(self.display, self.cursor)
             self.cursor = 0
