@@ -1,0 +1,1974 @@
+================================================================================
+FC DOOM WAD TOOLS - IMPLEMENTATION PLAN
+================================================================================
+Project:        fcDoomWadTools - Doom WAD editor (Python + Tkinter)
+Plan version:   1.1
+Created:        2026-12-14
+Last updated:   2026-12-16 (configurable keyboard actions)
+Current phase:  Phase 7 verification/parity hardening; Phase 10 Doom visual
+                editing is partly implemented; UDMF/Hexen remain pending.
+Document owner: Whoever is actively implementing. Update this file as work lands.
+
+HOW TO USE THIS DOCUMENT
+------------------------
+This file is the project-wide roadmap and release-status summary. Detailed
+non-map SLADE parity work is tracked in slade-parity-plan.txt; map-editing
+behavior is tracked in udb-parity-plan.txt. Read these plans together and keep
+their shared scope and status synchronized as work lands.
+
+Rules:
+1. Phases are ordered by dependency. Do not start a later phase until the
+   acceptance criteria of its dependencies are met, unless a note says a task
+   can be done early.
+2. Mark tasks as they complete:
+     [ ] not started
+     [~] in progress
+     [x] done
+     [!] blocked (add a note)
+     [-] cancelled / deferred (add a note)
+3. Update the "CURRENT STATUS" table and add a dated entry to the "PROGRESS LOG"
+   whenever a phase or significant task changes state.
+4. When scope changes, update the relevant phase and the scope section together.
+   Do not silently leave stale tasks behind.
+5. Every completed phase must pass its acceptance criteria and the shared test
+   suite before the next phase is treated as unblocked.
+6. Prefer working software over speculative abstraction, but respect the
+   architecture notes in this plan so later phases (especially 3D and UDMF) do
+   not require rewrites.
+
+--------------------------------------------------------------------------------
+1. PRODUCT VISION AND SCOPE
+--------------------------------------------------------------------------------
+Build a desktop Doom WAD editor in Python/Tkinter that combines the WAD-level
+convenience of SLADE with the map-editing workflow of Ultimate Doom Builder
+(UDB). It should feel like a natural Doom counterpart to fcQuakeWadTools.
+
+End-user capabilities, in order of delivery:
+
+A. WAD browsing
+   - Open several .WAD files, each in its own tab.
+   - Show a detailed lump list (index, name, size, type, namespace, offset,
+     map group) with filtering and selection.
+   - Double-click a lump to open the appropriate viewer/editor tab.
+
+B. Content viewing and basic editing
+   - Images (Doom patches, flats, sprites, PNG/BMP/etc.) open in an image tab
+     with zoom, pan, tiled preview, palette handling, and export.
+   - Text lumps open in a text editor with save-back into the WAD.
+   - Palettes, colormaps, raw/binary data and map summary information get
+     dedicated read-only views where appropriate.
+   - Copy/cut/paste lumps between WAD tabs, drag-reorder lumps inside a WAD,
+     create/import/export/rename/delete lumps, save and save-as.
+   - Full undo/redo for WAD edits.
+
+C. Texture/resource awareness
+   - Read PLAYPAL/COLORMAP, TEXTURE1/TEXTURE2/PNAMES, flats and sprite ranges.
+   - Compose Doom composite textures for preview and map editing.
+   - Texture/flat/sprite browsers with thumbnails and filtering.
+   - Optional base IWAD resources so a PWAD can be edited standalone.
+
+D. Map viewing and 2D editing (UDB-inspired)
+   - Detect map groups (E1M1/MAP01 and variants) and open a map tab.
+   - Read and write Doom binary maps first, then UDMF and Hexen formats.
+   - 2D view with grid, zoom, pan, selection, vertices/lines/sectors/things
+     edit modes, drawing tools, properties editing, copy/paste, undo/redo.
+   - Save maps back into the WAD; integrate external node builders for
+     playable output; never silently corrupt node lumps.
+
+E. 3D visual mode (eventual, pygame-based, designed for from day one)
+   - A first-person 3D view of the map inside the map tab.
+   - Textured walls/flats/sprites using the resource pipeline.
+   - Camera controls similar in spirit to UDB visual mode.
+   - Visual editing of surfaces (textures, offsets, heights, light levels)
+     after the read-only 3D view is stable.
+   - Renderer must be swappable (software pygame renderer first, OpenGL
+     backend possible later) without changing the map editor UI.
+
+F. Advanced parity features (post-core)
+   - UDMF/ZDoom features, Hexen map specifics.
+   - Syntax highlighting for ACS/DECORATE/ZScript/DEHACKED, find/replace.
+   - Map checks, texture alignment helpers, prefabs, maintenance actions.
+   - External node builder UI, audio preview, CLI companion tool.
+
+Explicit non-goals for the first release:
+   - Full parity with every UDB plugin, game configuration and source port.
+   - Doom 64 / Strife / Heretic map editing in the first pass (metadata and
+     architecture should allow them later).
+   - PK3/ZIP archives (WAD only initially; resource loading of PK3 is a later
+     enhancement).
+   - In-editor node building implemented from scratch in Python. Use external
+     tools first; a native builder is a long-term option only.
+   - Scripting/plugin system, multiplayer editing, or a full ACS compiler.
+
+These are first-release limits, not cancellations of later work. In particular,
+slade-parity-plan.txt tracks subsequent PK3/ZIP and non-map scripting parity.
+
+--------------------------------------------------------------------------------
+2. REFERENCE ANALYSIS (WHAT WE LEARNED FROM THE PROVIDED TOOLS)
+--------------------------------------------------------------------------------
+All three reference repositories are local and were studied before writing this
+plan. Future implementers should consult them directly when details are needed.
+
+2.1 fcQuakeWadTools - /mnt/userdata/Repos/fcQuakeWadTools/
+    Purpose: working example of a Python/Tkinter WAD editor and conversion
+    library. We should mirror its overall structure and UX conventions.
+
+    Useful patterns:
+    - fcwadeditor.py is a controller object (WADEditor, line ~1810) owning a
+      ttk.Notebook, status bar, and a dict from tab id (widget string) to WAD
+      model. Tab ids are stable strings, not notebook indices.
+    - WADFile (line ~250) owns filepath, entries, and one modified flag.
+      TextureData (line ~193) is a small domain object. Serialization lives in
+      fcwadtool.py, UI orchestration in fcwadeditor.py. Keep this separation.
+    - Viewer tabs are Frames. ImageViewerTab implements zoom/pan/tiled preview
+      with cheap reuse of one PhotoImage across canvas items. WADViewerTab draws
+      a thumbnail grid on a scrollable Canvas and implements multi-select with
+      Shift/Ctrl and manual drag-reorder (press/motion/release plus target
+      highlighting). No Tk DND needed for in-app reorder.
+    - Clipboard is application-global and stores deep copies of entry payloads.
+    - Optional tkinterdnd2 integration for external file drops; disabled safely
+      if the package is missing. Dropped path parsing handles quoted paths,
+      file:// URIs and Windows drive paths.
+    - Import work runs in a daemon thread with Tk updates marshalled through
+      root.after(); a progress tab shows per-file logs and supports cancel.
+    - options.cfg (JSON beside the script) stores only preferences, last folder
+      and recent files, with validation/normalization on load.
+    - Unsaved changes prompt on tab close and app close; tab title prefixed *.
+    - Style: type hints, small Frame subclasses, factory closures for widget
+      callbacks, underscore-private helpers, constants at module top.
+
+    Differences to plan for in Doom:
+    - Doom WADs are generic 8-byte-name lump containers, not fixed texture
+      records. We need a real lump model, namespaces, map groups, and detection.
+    - Doom graphics are column-based patches and raw flats with PLAYPAL, and
+      composite textures come from TEXTURE1/TEXTURE2/PNAMES.
+    - Map editing is a much larger domain than texture editing; it needs a
+      separate model, command journal and editor modes (see UDB analysis).
+
+2.2 SLADE - /mnt/userdata/Repos/SLADE/
+    Purpose: feature and architecture reference for WAD/archive editing and
+    resource handling. We should mirror concepts, not the C++/wxWidgets code.
+
+    Useful patterns and source locations:
+    - Archive layer: src/Archive/. ArchiveEntry has name, in-memory data, entry
+      type, parent, properties and explicit dirty state (New/Modified/
+      Unmodified/Deleted). ArchiveDir forms a tree with duplicate-name handling.
+      WAD parsing lives in src/Archive/Formats/WadArchiveHandler.cpp; WADs are
+      flat but namespaces are synthesized from *_START/*_END markers.
+    - Type detection: entry_types/*.json plus EntryDataFormat detectors. Match
+      by name pattern, size, size multiple, namespace/section, format and
+      reliability; pick the highest-reliability type. Text is "no NUL bytes".
+      Maps are detected as marker plus required map lumps.
+    - Graphics: SImage plus SIFormat codec interface (src/Graphics/). Doom
+      patch read/write in src/Graphics/SImage/Formats/SIFDoom.h; raw flats are
+      row-major; TEXTURE1/TEXTURE2/PNAMES composition in TextureXList,
+      PatchTable, CTexture. Palette matching supports nearest color in multiple
+      color spaces.
+    - Map editor: src/SLADEMap/ object model (MapVertex, MapLine, MapSide,
+      MapSector, MapThing) and format handlers in src/SLADEMap/MapFormat/
+      (DoomMapFormat.h gives exact binary structs; UniversalDoomMapFormat
+      handles TEXTMAP/UDMF). src/MapEditor/ adds modes, selection, undo steps,
+      texture manager, 2D/3D renderers and external node builder integration.
+    - Undo: generic UndoManager with grouped UndoSteps; map-specific property,
+      create/delete and multi-property steps. Group drag operations.
+    - Text editor: wxStyledTextCtrl/Scintilla with JSON language definitions
+      for ACS, DECORATE, ZScript, DEHACKED, UDMF. We will start with Tk Text
+      plus a lightweight lexer later.
+    - Main UI: ArchivePanel has entry tree/list, filters, drag-drop import,
+      clipboard-as-archive-tree, copy/paste between archives, context menus and
+      maintenance actions. Entry type decides which tab/editor is created.
+    - Formats supported: WAD/IWAD/PWAD and many archive types; Doom, Hexen,
+      Doom64 and UDMF maps; Doom gfx, flats, PNG, etc.
+
+    Key takeaway: separate archive storage, data detection, codecs, map model,
+    format IO, editor modes and rendering. Preserve unknown data on round-trip.
+
+2.3 Ultimate Doom Builder - /mnt/userdata/Repos/UltimateDoomBuilder/
+    Purpose: map editing workflow and data-model reference.
+
+    Useful patterns and source locations:
+    - Source/Core/Map/MapSet.cs is the mutable map container: arrays of
+      Vertex, Linedef, Sidedef, Sector and Thing, stable indices, selection,
+      UDMF unknown data, geometry update, clone/serialize for clipboard and
+      backups. Element classes carry flags, actions/args, tags, textures,
+      heights, light, and UDMF fields. MapSet knows how to add/remove
+      elements in batches and to keep references consistent.
+    - Format IO: Source/Core/IO/DoomMapSetIO.cs, HexenMapSetIO.cs and
+      UniversalMapSetIO.cs implement a MapSetIO interface. Doom map records:
+      THINGS 10 bytes, LINEDEFS 14, SIDEDEFS 30, SECTORS 26, VERTEXES 4.
+      SSECTORS/NODES/REJECT/BLOCKMAP are not loaded into the editable model;
+      they are nodebuild/blindcopy lumps according to configuration.
+    - Configuration-driven behavior: Build/Configurations and Includes define
+      map lump metadata, flags, actions, thing types, sector effects, skills,
+      defaults, textures sets/defaults and engine features. Includes/
+      Doom_misc.cfg (doommaplumpnames) is a readable map-lump order and policy
+      table. This is the model for our game config JSON.
+    - Edit modes: Source/Core/Editing/EditMode.cs plus ClassicModes and visual
+      modes. Modes have lifecycle hooks, input/process/redraw handlers, and
+      editing operations are separate short-lived modes (draw geometry, drag,
+      make sector, etc.). Actions are named and key-bound centrally.
+    - Undo/redo: Source/Core/Editing/UndoManager.cs is a progressive command
+      journal, not whole-map snapshots. It records add/remove/property/reference
+      changes, supports grouping/coalescing and a changed flag. Mirror this.
+    - 2D renderer: Source/Core/Rendering/Renderer2D.cs draws layered grid,
+      geometry, things, overlays, with view modes and selection colors;
+      ClassicMode handles zoom-at-mouse, panning, marquee, auto-pan.
+    - 3D: Source/Core/VisualModes + plugins/BuilderModes/VisualModes with
+      VisualSector/VisualGeometry abstractions, ray picking, sector effects,
+      camera controls, and a rendering pipeline. Treat 3D as a view/edit
+      frontend over the same map model. Current UDB uses a native OpenGL
+      backend, but the abstractions are the lesson, not the technology.
+    - Resource loading: DataManager/DataReader for WAD/PK3/directory, PNAMES and
+      TEXTURE1/TEXTURE2 composition, flats/sprites by configured ranges,
+      texture/flat/thing browsers, animated texture support is limited.
+    - Actions.cfg plus ActionManager: named actions, configurable bindings.
+
+    Key takeaway: one mutable, reference-correct map model; pluggable format IO
+    behind a small interface; data-driven game metadata; mode-based editing;
+    journal undo; centralized renderer; keep SSECTORS/NODES/etc. out of the
+    editable model and manage them as map lumps.
+
+2.4 Derived architecture decisions
+    - Mirror the fcQuakeWadTools controller/tab model and preferences style.
+    - Mirror SLADE's separation: storage (WAD/lumps) / detection / codecs /
+      resource composition / editors.
+    - Mirror UDB's map model, format-IO interface, config-driven metadata,
+      mode lifecycle, and journal undo.
+    - Keep binary/unknown data byte-preserved. Never decode-and-reencode a lump
+      unless the user edited it.
+    - Design all rendering behind interfaces so the 3D pygame view can be added
+      later without touching the map model or 2D editor.
+
+--------------------------------------------------------------------------------
+3. PLATFORM, DEPENDENCIES AND PROJECT LAYOUT
+--------------------------------------------------------------------------------
+3.1 Target platform
+    - Primary: Linux desktop (current development environment). Cross-platform
+      Python/Tk code where practical (Windows/macOS).
+    - Python 3.10+ (development environment currently 3.14.4, Tk 8.6).
+    - No compiled extensions required for the core editor. pygame is optional
+      until the 3D phase. External node builders are optional.
+
+3.2 Runtime dependencies
+    requirements.txt:
+        Pillow>=10.0.0          # image decode/encode, PhotoImage generation
+        tkinterdnd2>=0.4.2     # optional external file drag-drop integration
+    requirements-3d.txt (phase 9):
+        pygame>=2.5             # 3D view, offscreen/embedded SDL surface
+        numpy>=1.26             # fast software rasterization, optional but
+                                # strongly recommended for 3D
+    requirements-dev.txt:
+        pytest>=8.0
+        pytest-cov
+        ruff (optional lint/format)
+    Tkinter itself is a system package (python3-tk on Debian/Ubuntu).
+    tkinterdnd2 must remain optional: the app must start and work without it
+    (only external OS file drops are disabled).
+
+3.3 Entry points
+    fcdoomwadeditor.py          GUI launcher (thin main, similar to
+                                fcwadeditor.py)
+    fcdoomwadtool.py            CLI companion (list/dump/extract/import/
+                                convert/validate, useful for tests and batch)
+    fcdoomwad/                  importable package with all real code
+
+3.4 Planned repository layout
+    fcDoomWadTools/
+      fcdoomwadeditor.py
+      fcdoomwadtool.py
+      implementation-plan.txt
+      README.md                         (created in phase 0/11)
+      requirements.txt
+      requirements-3d.txt
+      requirements-dev.txt
+      options.cfg                       (generated at first run, gitignored)
+      fcdoomwad/
+        __init__.py
+        version.py
+        app.py                          (application controller, notebook,
+                                         menus, tab registry, close/save flow)
+        actions.py                      (named actions + keybindings)
+        prefs.py                        (options.cfg load/save/normalize)
+        clipboard.py                    (WAD lump clipboard model)
+        undo.py                         (generic command journal used by WAD
+                                         and map editors)
+        errors.py                       (domain/user-facing error types)
+        util.py                         (file, text, encoding, geometry helpers)
+        core/
+          wad.py                        (WadFile, Lump, WAD header/directory
+                                         IO, save, validation, map groups)
+          namespaces.py                 (*_START/*_END handling)
+          detect.py                     (lump/entry type detection)
+          lump_types.py                 (enum/dataclass of detected types)
+          resources.py                  (base IWAD + current WAD resource view,
+                                         palettes, textures, flats, sprites)
+          palette.py                    (PLAYPAL/COLORMAP, conversions)
+          gfx/
+            __init__.py
+            patch.py                    (Doom picture decode/encode)
+            flat.py                     (raw flat decode/encode)
+            imageio.py                  (PNG/BMP/GIF/JPEG via Pillow, import
+                                         conversion options and dithering)
+            texturex.py                 (TEXTURE1/TEXTURE2, PNAMES, TEXTURES
+                                         later)
+            compose.py                  (composite texture rendering, caches)
+            sprite.py                   (sprite naming/offset helpers)
+          maps/
+            __init__.py
+            model.py                    (MapSet, Vertex, Linedef, Sidedef,
+                                         Sector, Thing, selection/links)
+            mapgroup.py                 (map detection, lump ordering, add/
+                                         remove/rename groups in WadFile)
+            io_base.py                  (MapFormatIO protocol/context)
+            io_doom.py                  (Doom binary map read/write)
+            io_hexen.py                 (phase 10)
+            io_udmf.py                  (phase 10, TEXTMAP/ENDMAP)
+            validate.py                 (map checks before save)
+            nodebuilder.py              (external ZDBSP/ZenNode detection/run,
+                                         phase 8)
+          config/
+            __init__.py
+            gameconfig.py               (schema, load, detect config)
+            data/
+              doom_doom2.json           (curated metadata; see phase 6)
+              doom_ultimate.json
+              udmf_gzdoom.json          (phase 10)
+      fcdoomwad/ui/
+        __init__.py
+        main_window.py                  (menus/toolbar/status/notebook glue)
+        tab_registry.py                 (tab kinds, ids, ownership tree)
+        wad_tab.py                      (WAD tab: toolbar + lump list + details)
+        lump_list.py                    (treeview model, columns, filters,
+                                         selection, drag-reorder)
+        tabs/
+          text_tab.py
+          image_tab.py
+          palette_tab.py
+          hex_tab.py
+          map_tab.py                    (2D/3D map editor container)
+          map_summary_tab.py            (phase 3 stub before map editor)
+          browser_tab.py                (textures/flats/sprites)
+        dialogs/
+          lump_new.py
+          lump_import.py                (from file/from WAD, conflict handling)
+          gfx_import.py                 (palette/dither/alpha options)
+          map_properties.py
+          preferences.py
+          progress.py
+          find_replace.py
+          nodebuilder.py
+        widgets/
+          zoom_canvas.py                (shared zoom/pan image canvas)
+          search_entry.py
+          color_swatch.py
+          closeable_tab.py              (optional custom tab header)
+        map2d/
+          view.py                       (Tk Canvas view + view transform)
+          renderer.py                   (culling, layers, colors, drawing)
+          modes.py                      (mode lifecycle + base mode)
+          modes_vertices.py
+          modes_lines.py
+          modes_sectors.py
+          modes_things.py
+          draw_tools.py                 (line chain, sector drawing, splitting)
+          selection.py                  (hit tests, marquee, selection model)
+          properties_panel.py           (element properties + multi-edit)
+          map_actions.py                (named map actions)
+        map3d/
+          __init__.py
+          view.py                       (embedded/offscreen pygame host)
+          sdl_embed.py                  (SDL_WINDOWID strategy + fallback)
+          camera.py
+          geometry.py                   (walls/flats/things from MapSet; BSP
+                                         traversal or sector portal fallback)
+          renderer.py                   (renderer interface + software pygame
+                                         implementation)
+          textures.py                   (pygame surface cache from resources)
+          picking.py                    (ray/screen picking later)
+          visual_edit.py                (phase 10)
+      assets/
+        icons/                          (mode icons, toolbars; phase 11)
+        splash/                         (optional)
+      tests/
+        conftest.py
+        helpers.py
+        fixtures/                       (generated files only; no IWADs)
+        test_wad_io.py
+        test_namespaces.py
+        test_detect.py
+        test_palette.py
+        test_patch.py
+        test_flat.py
+        test_texturex.py
+        test_compose.py
+        test_clipboard.py
+        test_undo.py
+        test_map_model.py
+        test_map_io_doom.py
+        test_mapgroup.py
+        test_map_validate.py
+        test_ui_smoke.py                (optional, xvfb)
+        tools/
+          make_fixture_wad.py           (synthetic WAD generator)
+        golden/                         (expected bytes / metadata JSON)
+
+Naming: use `fcdoomwad` as the import package; entry point names mirror
+fcQuakeWadTools (`fcdoomwadeditor.py`, `fcdoomwadtool.py`). Keep relative file
+references in docs updated if the layout changes.
+
+--------------------------------------------------------------------------------
+4. FORMAT SUPPORT MATRIX
+--------------------------------------------------------------------------------
+Status key: R=read, W=write, V=view, E=edit. Phase in parentheses.
+
+Container
+  IWAD/PWAD Doom WAD         R/W/V/E   (1-4). WAD2/WAD3 (Quake) out of scope
+                                      except maybe read-only detection later.
+  PK3/ZIP                    not planned initially (10+). Resource WADs only.
+
+Lump organization
+  Flat list + namespaces     R/W/V     (1-4)
+  Map groups                 R/W/V/E   (2-7)
+  TEXTURE1/TEXTURE2/PNAMES   R/W/V/E   (5) composition; editing texture sets
+                                      is phase 10.
+  TEXTURES (ZDoom text)      R/V       (10, optional write later)
+
+Graphics
+  Doom patch/picture         R/W/V/E   (3 read/view, 5 import/export)
+  Doom flat (raw indexed)    R/W/V/E   (3 read/view, 5 import/export)
+  PNG/BMP/GIF/JPEG/TGA       R/V       via Pillow (3); import into WAD as
+                                      PNG lump and conversion to Doom gfx (5)
+  Doom sprites               R/W/V/E   (3/5, offsets editable phase 10)
+  Composite textures         R/V       (5)
+  PLAYPAL/COLORMAP           R/V/W     (3 viewer, 5 editing/export)
+  HUD/fullscreen raw gfx     R/V       (3 best-effort raw sizes)
+
+Maps
+  Doom binary format         R/W/V/E   (6-8)
+  Hexen binary format        R/W/V/E   (10)
+  UDMF (TEXTMAP/ENDMAP)      R/W/V/E   (10)
+  Doom 64/Strife etc.        later     (not planned for first release)
+  Nodes/SSECTORS/SEGS/REJECT/BLOCKMAP: treated as opaque map lumps; parsed only
+    for 3D BSP traversal (read-only, phase 9) or copied through.
+
+Text
+  Any NUL-free lump        R/V/E     (3)
+  DEHACKED, ACS, DECORATE, ZSCRIPT, MAPINFO, etc.: syntax highlighting and
+    language-aware editing as phase 10 polish.
+
+Audio
+  MUS/MIDI/OGG/FLAC/WAV    R/V       (10 optional playback; not core)
+  DMX/Doom sound           R/V       (10 optional)
+
+Other
+  DEMO, ENDOOM, unknown    V (hex)   (3), preserve bytes always.
+
+--------------------------------------------------------------------------------
+5. ARCHITECTURE AND CORE DESIGN
+--------------------------------------------------------------------------------
+5.1 Layering
+    UI (Tk widgets, tabs, dialogs)
+      -> Application services (actions, prefs, clipboard, progress, undo)
+        -> Domain (WadFile/Lump, ResourceManager, MapSet)
+          -> Codecs (WAD IO, lump detection, palette/gfx, map format IO)
+    Rules:
+    - UI never parses binary formats directly.
+    - Codecs are pure Python and independently unit-testable.
+    - Domain objects do not import Tkinter.
+    - Map format IO writes lump byte dicts; WadFile owns where lumps live.
+    - Rendering reads domain/resources through narrow interfaces.
+
+5.2 WAD model (core/wad.py)
+    Lump:
+      - raw 8-byte name (bytes, NUL padded) plus display helpers
+      - payload bytes (we load WADs fully into memory initially; lazy/mmap can
+        be added later for very large files without changing the API)
+      - cached detected type/info (invalidate on data/name change)
+      - origin metadata (source path/offset/size) for diagnostics
+      - no parent pointer; WadFile owns ordering
+    WadFile:
+      - path, header kind (IWAD/PWAD), lumps list, modified state
+      - load validation: magic, count, directory offsets/sizes within file,
+        duplicate offsets allowed, zero-size lumps allowed, invalid names kept
+        as raw bytes, clear exceptions with context
+      - save (atomic, optional .bak), save-as, IWAD protection (Save defaults
+        to Save As; explicit overwrite requires confirmation)
+      - operations: insert, remove, replace, rename, move/move range, find,
+        map group queries; all used by undo commands
+      - dirty tracking tied to an undo save point (see 5.8)
+    Namespaces (core/namespaces.py):
+      - markers: S_START/S_END, SS_START/SS_END, F_START/F_END, FF_START/
+        FF_END, P_START/P_END, PP_START/P_END, TX_START/TX_END, HI_START/
+        HI_END, plus generic *_START/*_END pairs
+      - effective namespace per lump; marker lumps remain visible and editable
+      - namespace is advisory for type detection and browsers, not storage
+    Map groups (maps/mapgroup.py):
+      - detect after every structural edit and on load
+      - marker names: ExMy, MAPxy (case-insensitive), plus UDMF TEXTMAP groups
+      - a group = marker + consecutive recognized map lumps (Doom order:
+        THINGS, LINEDEFS, SIDEDEFS, VERTEXES, SEGS, SSECTORS, NODES, SECTORS,
+        REJECT, BLOCKMAP; optional GL_* lumps, BEHAVIOR, ZNODES, SCRIPTS)
+      - group-aware move/copy/delete/rename; deleting a marker prompts to
+        delete its map lumps
+      - map tab association = (wad tab id, marker index/identity)
+
+5.3 Lump type detection (core/detect.py)
+    Data-driven, ordered rules with confidence, mirroring SLADE. Priority:
+    1. Map group context (marker and map lumps) for map element types.
+    2. Exact/known names: PLAYPAL, COLORMAP, TEXTURE1, TEXTURE2, PNAMES,
+       ENDOOM, BEHAVIOR, DEHACKED, DEMO, MAPINFO, etc.
+    3. Name patterns and extensions for text/script/audio lumps.
+    4. Structural checks: PNG/BMP/JPEG/GIF signatures, Doom patch header
+       plausibility, flat size/namespace, palette size 768/10752, TEXTURE1/
+       PNAMES sizes, MUS/MIDI headers.
+    5. Namespace hints (sprites/flats/patches/textures) and size multiples.
+    6. Text heuristic: no NULs and mostly printable.
+    Return a rich result: type id, label, confidence, icon/category hint,
+    preferred editor/viewer, namespace, extra info (dimensions etc. lazily).
+    Detection must be cheap enough to run over thousands of lumps; cache it.
+    Unknown lumps are valid and open in a hex/data viewer.
+
+5.4 Resources (core/resources.py)
+    - Global base resources: user-selected IWAD plus optional extra WADs
+      (preferences). Provides fallback palettes, textures, flats, sprites,
+      colormaps and config defaults.
+    - Per-WAD resource view: current WAD overrides base resources where
+      appropriate (PLAYPAL/TEXTURE1/PNAMES/flats/sprites).
+    - Lazily parse and cache by content hash/path + mtime; invalidate on save.
+    - If no IWAD is configured: allow WAD open; images use a built-in fallback
+      palette or grayscale and the UI clearly indicates preview limitations.
+    - First-run flow: search common IWAD names/locations, prompt if not found,
+      store choice in options.cfg. Never ship copyrighted IWADs.
+
+5.5 Graphics codecs (core/gfx/*)
+    - Palette: PLAYPAL (14 x 256 RGB), COLORMAP (34 x 256) for shaded preview;
+      conversions indexed/RGB/RGBA; closest-color matching (phase 5).
+    - Doom patch decode/encode with transparent gaps, left/top offsets, column
+      posts, tall-patch handling. Round-trip tests are mandatory.
+    - Flat decode/encode (raw indexed rows; infer width/height from size and
+      namespace; Doom standard 64x64; ports may allow other powers of two).
+    - PNG/BMP/GIF/JPEG/TGA read via Pillow. Export PNG from any image tab.
+    - Texture composition: PNAMES patch table + TEXTURE1/TEXTURE2 definitions,
+      patch origins, transparent composition, caching; renders composite
+      textures for browsers and the map editor. TEXTURES (ZDoom) later.
+    - Import conversion (phase 5): PNG -> Doom patch/flat with options:
+      palette choice, dithering (nearest/Floyd-Steinberg/ordered), alpha
+      handling, resize, patch offsets, and preview-before-commit.
+    - Keep decoded images in a format independent of Tk/Pillow where practical
+      (e.g. GfxImage with indexed/RGBA data and offsets); UI converts to
+      ImageTk on demand and caches thumbnails.
+
+5.6 Map model (core/maps/model.py)
+    MapSet:
+      - lists of Vertex, Linedef, Sidedef, Sector, Thing, stable monotonic ids
+      - objects reference each other (line.vertex1/vertex2, line.front_side/
+        back_side, side.sector), with indices recalculated for saving
+      - format id (doom/hexen/udmf) and game config reference
+      - selection state lives in the editor, not the model, or as light flags
+      - unknown/extra lumps preserved verbatim in the map group
+      - geometry update helpers (line length/angle/bbox, sector bounds)
+      - add/remove batching and integrity validation; no dangling references
+    Element fields (Doom baseline):
+      Vertex(x, y int16)
+      Linedef(v1, v2, flags, special, tag, front, back)
+      Sidedef(offset_x, offset_y, upper, middle, lower, sector)
+      Sector(floor_height, ceiling_height, floor_tex, ceiling_tex, light,
+             special, tag)
+      Thing(x, y, angle, type, flags)
+      Hexen adds thing tid/z/action/args and linedef args; UDMF adds typed
+      arbitrary fields. Design element field access so format-specific extras
+      are additive, not invasive.
+    Config-driven metadata (core/config/gameconfig.py):
+      - map format, map lump order/requirements, flags, actions/activations,
+        thing types (name/radius/height/color/sprite), sector effects, skills,
+        default textures, grid/zoom defaults, engine feature flags
+      - unknown numeric ids still display/edit as numbers
+      - initial data curated from the local UDB config files; later a build-time
+        converter can generate richer JSON. See licensing note in section 12.
+
+5.7 Map format IO (core/maps/io_*.py)
+    Interface:
+      class MapFormatIO:
+          id: str
+          def detect(group, config) -> bool
+          def read(group, resources, config) -> MapSet
+          def write(mapset, resources, config) -> dict[str, bytes]
+    Doom binary (phase 6) is the first implementation; exact struct layouts in
+    Appendix A. Hexen and UDMF handlers plug in later without UI changes.
+    Read: parse only editable element lumps; keep nodes/SSECTORS/SEGS/REJECT/
+    BLOCKMAP as opaque bytes. Validate counts, lengths, indices and required
+    lumps with helpful errors; tolerate common quirks where safe.
+    Write: serialize elements in canonical order, preserve untouched optional
+    lumps, return new bytes; map group replacement is a WadFile operation so it
+    participates in WAD undo.
+    Node policy: after geometry/linedef edits, existing node lumps are stale.
+    Before phase 8, save warns and leaves them untouched. Phase 8 adds external
+    node builder execution and the choice to rebuild, keep stale nodes, or
+    remove nodes with a clear warning. Never present stale nodes as valid.
+
+5.8 Undo/redo (undo.py)
+    - Generic command journal: do/undo/redo, description, optional merge key.
+    - WAD commands: insert/remove/move/rename/replace data/replace map group.
+    - Map commands: add/remove element, set property(ies), change references,
+      compound commands for drags/draws.
+    - Grouping/coalescing for continuous interactions (slider drag, mouse
+      move) and single undo steps for complex operations.
+    - Save point tracking: each editor stack records a save-point pointer;
+      dirty = current pointer != save point, so undoing back to the saved state
+      correctly clears the dirty marker.
+    - Configurable depth (default 200-500 operations); memory-conscious: map
+      commands record deltas, not whole-map snapshots.
+    - Undo stacks are per WAD tab and per map tab. Map edits are not committed
+      to the WAD until Save Map; the map tab owns its own dirty state until
+      then. Closing/saving rules are defined in section 6.4.
+
+5.9 Application/tab model (app.py)
+    - Controller owns root, ttk.Notebook, menus, status bar, preferences,
+      resource manager, clipboard, tab registry.
+    - Tab kinds: WAD, TEXT, IMAGE, PALETTE, HEX, MAP, BROWSER, PROGRESS.
+    - Tab id = stable widget id string (mirror fcQuakeWadTools).
+    - Ownership: viewer tabs may be standalone or associated with a WAD/map;
+      WAD tab close prompts and closes descendants appropriately.
+    - One map tab per (WAD, map marker); reopening focuses existing tab.
+    - Active tab determines menu/toolbar context (map menus only for maps).
+    - Status bar shows context (selected lump, map coordinates, selection
+      counts, modified/read-only status, zoom).
+    - Error handling: domain errors are shown in dialogs/status, never crash
+      the app; unexpected exceptions log with context and a recovery message.
+    - Long operations (import, thumbnail batches, node build) run off the Tk
+      main thread with progress UI; Tk calls only via root.after.
+
+5.10 Threading and file safety
+    - WAD open/save are synchronous initially with a busy cursor; if profiling
+      shows stalls, move parsing to a worker with progress.
+    - Image import/conversion and thumbnail generation run in workers with a
+      cancellation flag and a progress tab (mirror fcQuakeWadTools).
+    - Save is atomic: write temp file in the destination directory, flush,
+      fsync where appropriate, os.replace; keep a .bak of the previous file
+      (configurable). On failure, leave the original untouched.
+    - Never write a WAD while a map tab has unsaved changes without prompting.
+    - Preserve unknown lumps byte-for-byte on any save.
+
+5.11 Preferences, actions, keybindings
+    - options.cfg JSON beside the entry script (like fcQuakeWadTools), with a
+      schema version and normalization on load.
+    - Settings: window geometry, last folder, recent files (max 10), base
+      IWAD/extra resources, thumbnail size, theme/colors, image preview mode,
+      grid size/snap, node builder paths, backup/autosave, undo depth.
+    - Named actions with default keybindings; a simple ActionManager dispatches
+      menu, toolbar and keyboard events. WAD actions first, map actions in
+      phase 7. Bindings can be edited in preferences later.
+    - Configuration survives updates; invalid values fall back to defaults and
+      are repaired on save.
+
+--------------------------------------------------------------------------------
+6. USER EXPERIENCE SPECIFICATION
+--------------------------------------------------------------------------------
+6.1 Main window
+    - Tabbed notebook occupying the main area; status bar at the bottom.
+    - Menus: File, Edit, View, WAD, Map (contextual), Tools, Help.
+    - Toolbar: open/save, undo/redo, find; map toolbar appears for map tabs.
+    - Tabs: close via middle-click and right-click context menu (close tab,
+      close others); optional per-tab close button in phase 11.
+    - Window title shows active WAD/map name and modified marker.
+    - Unsaved-change prompts are consistent and name the affected WADs.
+
+6.2 WAD tab
+    - Toolbar above the list: filter/search box, type filter, grouping toggle,
+      Add Lump, Import, Export, and a small "resources" indicator.
+    - Main area: PanedWindow with lump list on the left and a details/preview
+      pane on the right (collapsible).
+    - Lump list columns: #, Name, Size, Type, Namespace, Map, Offset.
+    - List MVP is flat; optional tree mode groups map groups and namespaces.
+    - Map markers shown bold/colored; map element lumps indented under them in
+      tree mode. Namespace markers distinct.
+    - Multi-select: Ctrl toggle, Shift range, keyboard navigation. Selection
+      drives Edit and WAD menu actions.
+    - Double-click: open the lump in the appropriate tab. Map marker or map
+      element opens/focuses the map tab (via map group detection).
+    - Drag-reorder: press-drag-release with a visible insertion line; holding
+      over a map marker/group moves the whole group if configured, otherwise
+      only selected rows. Undoable. Auto-scroll near edges.
+    - Right-click menu: Open, Copy, Cut, Paste, Delete, Rename, Export,
+      Convert/Import, Move to top/bottom, Map actions when applicable.
+    - Details pane: raw header bytes, detected type, size/offset, map summary
+      or image thumbnail for selection; multi-selection shows counts.
+    - External file drops: dropping files imports them as lumps (with type
+      conversion options for images); dropping WADs opens or asks to import.
+    - Save/Save As honor header type and IWAD safety; tab title gets "*" when
+      modified.
+
+6.3 Viewer/editor tabs
+    - Text tab: monospace editor, line numbers, encoding indicator,
+      line-ending handling, find/replace, save to lump, revert, dirty marker.
+      Binary safety: refuse to edit non-text unless the user explicitly
+      requests a raw/hex edit (phase 10).
+    - Image tab: checkerboard/background, zoom (wheel, Ctrl +/-, percent
+      entry), pan (drag), fit, tiled view toggle (default 3x3 for small
+      graphics), palette selector, pixel-grid at high zoom, metadata (format,
+      dimensions, offsets, palette), Export PNG, Import/Replace (phase 5).
+    - Palette tab: 256-swatch grid with index/RGB, selected color editor,
+      import/export PAL/PNG, preview override across open image and texture
+      tabs (mirror fcQuakeWadTools), save back to PLAYPAL.
+    - Hex/data tab: offset, hex bytes, ASCII; read-only initially; supports
+      find bytes; editing later.
+    - Browser tab: texture/flat/sprite categories, thumbnails, filter, size,
+      used-by-map info later, double-click opens image tab.
+    - Map tab: see 6.5.
+
+6.4 Save/dirty behavior
+    - WAD tab dirty if its Lump list/bytes differ from last saved state, via
+      undo save point.
+    - Map tab has its own undo/dirty state until "Save Map" commits edited map
+      lumps to the WadFile (marking the WAD dirty).
+    - WAD Save/Save All: if a child map tab has uncommitted changes, prompt
+      "Save map changes into WAD first?" options: Save Map + Save WAD, Skip
+      map changes (if safe), Cancel.
+    - Closing a map tab with uncommitted changes prompts to commit/discard/
+      cancel.
+    - Closing a WAD tab with dirty WAD or child map tabs prompts for each
+      relevant item (or a summarized dialog).
+    - App close checks all dirty WADs/maps. Optional autosave/backup in phase
+      11.
+
+6.5 Map tab layout
+    - Top toolbar: mode buttons (Vertices, Lines, Sectors, Things), selection/
+      draw tools, undo/redo, zoom controls, fit, 2D/3D view switch, Save Map,
+      Build Nodes, map properties.
+    - Central area: 2D canvas (phase 7), later a 2D/3D switch or split view.
+    - Right dock (collapsible): element properties panel and texture/flat/thing
+      browser for assignment. Left dock optional (map tree/statistics later).
+    - Bottom status: mouse world coordinates, grid/snap, selected counts,
+      current tool hints, map format, zoom.
+    - Map title includes marker name and modified marker.
+    - 2D interactions (phase 7):
+        view: wheel zoom at cursor, middle-drag or space-drag pan, fit, grid
+        selection: click, Shift/Ctrl, marquee, select all/invert, Esc clear
+        move: drag selection, arrow keys nudge, snap to grid/nearest geometry
+        vertices: move, create, delete, join, split lines at vertex
+        lines: draw chain (Enter/double-click finish, Esc cancel), drag, split,
+          flip, delete, properties, texture alignment helpers later
+        sectors: select, edit floor/ceiling heights/textures/light/special/tag,
+          draw closed sector (phase 7c), join sectors, delete safely
+        things: create from browser, move, rotate, delete, properties
+        copy/paste/duplicate of map elements; delete with reference cleanup
+        undo/redo for every mutating action; grouped drag operations
+    - 3D (phase 9): first-person camera, WASD/mouse, fly + gravity modes,
+      surface picking and visual edit panel later.
+    - Menu/toolbars enable only valid actions for the current mode/selection.
+
+6.6 Default shortcuts (initial; configurable later)
+    File:   Ctrl+N new WAD, Ctrl+O open, Ctrl+S save, Ctrl+Shift+S save as,
+            Ctrl+W close tab, Ctrl+Q quit
+    Edit:   Ctrl+Z undo, Ctrl+Y/Ctrl+Shift+Z redo, Ctrl+X/C/V, Del, F2 rename,
+            Ctrl+A select all, Ctrl+F find/filter
+    View:   Ctrl+= zoom in, Ctrl+- zoom out, Ctrl+0 fit/reset, Ctrl+Tab next
+            tab, Ctrl+Shift+Tab previous tab
+    Map:    1 vertices, 2 lines, 3 sectors, 4 things, Space pan modifier,
+            G grid toggle, Shift+S snap toggle, Enter finish draw, Esc cancel
+    Full shortcut documentation in Help > Keyboard Shortcuts; action manager
+    keeps default and user bindings separate.
+
+--------------------------------------------------------------------------------
+7. IMPLEMENTATION PHASES
+--------------------------------------------------------------------------------
+Each phase lists goal, dependencies, tasks, deliverables and acceptance
+criteria. Work through tasks in order unless noted. Update statuses in place.
+
+--------------------------------------------------------------------------------
+PHASE 0 - ANALYSIS, SCAFFOLDING AND FIXTURES
+Status: [x] Done (2026-12-14)
+Goal: Establish the plan, project skeleton, dependency baseline and the test
+fixture generator so later phases can start immediately.
+Depends on: nothing.
+
+Tasks:
+  [x] Analyze fcQuakeWadTools, SLADE and UDB for relevant architecture.
+  [x] Write this implementation plan (repo initialization can happen in
+      scaffolding if the project is placed under version control).
+  [x] Create README.md with project purpose, install/run instructions.
+  [x] Create requirements.txt, requirements-3d.txt, requirements-dev.txt.
+  [x] Create package directories and empty modules per section 3.4.
+  [x] Create .gitignore (options.cfg, __pycache__, .venv, test temp files,
+      *.bak, build artifacts).
+  [x] Add tests/conftest.py and tests/helpers.py.
+  [x] Implement tests/tools/make_fixture_wad.py:
+      - generate a valid PWAD with PLAYPAL, COLORMAP, a small patch, a flat,
+        TEXTURE1/PNAMES, a text lump and a minimal one-sector Doom map.
+      - generate malformed variants for error tests (bad header, truncated
+        directory, bad offsets, duplicate offsets, zero-size lumps).
+  [x] Verify environment: tkinter/ttk, Pillow, tkinterdnd2 optional, pygame
+      optional, pytest; document missing optional packages.
+  [x] Decide initial package name/entry points (default: fcdoomwad,
+      fcdoomwadeditor.py, fcdoomwadtool.py).
+  [x] Record initial open decisions (license, IWAD policy, roadmap priorities)
+      in section 12.
+
+Deliverables: implementation-plan.txt, README.md, dependency files, package
+skeleton, fixture generator, initial test harness.
+Acceptance: `python -m pytest` runs (tests may be minimal), app skeleton can be
+imported, fixture generator produces a WAD readable by external tools/SLADE,
+and requirements are documented.
+
+--------------------------------------------------------------------------------
+PHASE 1 - WAD CORE LIBRARY
+Status: [x] Done (2026-12-14)
+Goal: Robust, well-tested Doom WAD reading/writing and lump management, fully
+independent of Tkinter.
+Depends on: Phase 0.
+
+Tasks:
+  [x] Implement core/wad.py:
+      - parse WAD header (IWAD/PWAD, count, directory offset) little-endian.
+      - parse directory entries (filepos, size, 8-byte name), bounds-check.
+      - keep raw names, decode display names safely; preserve NUL padding.
+      - allow zero-size and duplicate-offset lumps; reject impossible offsets/
+        sizes with specific exceptions.
+      - store payloads in memory; preserve origin metadata.
+      - save with new offsets, canonical header, atomic temp+replace.
+      - load/save round-trip: unchanged WADs reproduce identical lump bytes and
+        order; header kind preserved; large counts handled.
+      - modified flag and helpers for insert/remove/replace/rename/move.
+  [x] Implement core/namespaces.py with marker recognition and effective
+      namespace computation.
+  [x] Implement map group detection and operations in maps/mapgroup.py
+      (detection only at this phase; serialization later).
+  [x] Implement CLI basics in fcdoomwadtool.py: `list`, `dump`, `validate`,
+      `extract-lump`, `add-lump`, `create` using the core library.
+  [x] Tests: header/directory parsing, round-trip, invalid files, duplicate
+      offsets, zero-size, name edge cases, move/insert/remove, namespace
+      marker cases, map group detection.
+  [ ] Add a `--verbose` CLI mode with human-readable diagnostics (not yet implemented).
+
+Deliverables: core WAD library, namespace/map-group detection, CLI basics,
+tests and fixtures.
+Acceptance: pytest passes; `fcdoomwadtool.py list tests/fixtures/...` prints
+correct entries; saving a loaded fixture and reopening preserves all bytes;
+malformed fixtures produce clear errors, not tracebacks.
+
+--------------------------------------------------------------------------------
+PHASE 2 - APPLICATION SHELL, WAD TABS, LUMP LIST
+Status: [x] Done (2026-12-14)
+Goal: A usable Tkinter application that opens multiple WADs in tabs and shows a
+detailed, filterable lump list with selection and details.
+Depends on: Phase 1.
+
+Tasks:
+  [x] Implement app.py/controller and main_window.py:
+      - root window, notebook, menus, status bar, busy cursor, error dialogs.
+      - tab registry and tab ids; WAD tab creation; recent files.
+      - open multiple WADs via dialog and command line arguments.
+      - close tab (middle-click/context menu) with unsaved prompt placeholder.
+      - window geometry persistence in options.cfg (phase 4 can refine).
+  [x] Implement wad_tab.py and lump_list.py:
+      - ttk.Treeview with columns (#, Name, Size, Type placeholder, Namespace,
+        Map, Offset), sortable columns (optional) and map/namespace grouping
+        toggle (flat list MVP, tree mode if low cost).
+      - filter entry with case-insensitive name substring; type filter later.
+      - multi-select, keyboard navigation, double-click signal.
+      - details pane: selected lump name, index, size, offset, namespace, raw
+        first bytes and a placeholder type.
+      - status text (N lumps, selected count, WAD kind, path).
+      - map markers/namespace markers styled distinctly with tags.
+  [x] Implement tab titles with "*" modified marker (on save/edits later).
+  [x] Implement prefs.py skeleton with defaults, load/normalize/save, last
+      folder and recent files.
+  [x] Wire File > Open/Close/Exit and keyboard shortcuts.
+  [x] Handle IWAD open confirmation/read-only treatment placeholder (full
+      protection in phase 4).
+  [x] UI smoke test (optional xvfb): create root, open fixture, assert tabs and
+      row counts, close.
+  [~] Manual test with a real IWAD/PWAD if available; otherwise fixtures (fixtures only; no IWAD present).
+
+Deliverables: working app shell, WAD tab and lump list.
+Acceptance: opening two WADs creates two tabs; switching tabs shows the right
+lists; list counts/names/sizes match the CLI; filtering and multi-select work;
+closing prompts for unsaved changes once editing exists; no Tk errors.
+
+--------------------------------------------------------------------------------
+PHASE 3 - LUMP DETECTION AND READ-ONLY VIEWERS
+Status: [x] Done (2026-12-14)
+Implementation note: map lumps and map markers now show a rendered 2D map
+thumbnail in the WAD details pane, and image lumps show a thumbnail there.
+Goal: Classify lumps and let users inspect images, text, palettes, map summaries
+and unknown data by double-clicking a lump.
+Depends on: Phase 2.
+
+Tasks:
+  [x] Implement core/detect.py and lump_types.py:
+      - detection rules/confidence per section 5.3.
+      - known-name rules for map marker/lumps, PLAYPAL, COLORMAP, TEXTURE1/2,
+        PNAMES, TEXTURES, ENDOOM, DEMO, DEHACKED, ACS/scripts, audio headers.
+      - image signature/structure checks, flat/namespace rules, text heuristic.
+      - cache detection results; expose display type/icon and viewer choice.
+  [x] Implement palette.py: parse PLAYPAL/COLORMAP; convert indexed images to
+      RGB with palette 0; provide grayscale fallback when no PLAYPAL exists.
+  [x] Implement gfx/patch.py and gfx/flat.py decoders (read only at first).
+  [x] Implement image_tab.py:
+      - Canvas with zoom/pan, fit, tiled 3x3 default, checkerboard background.
+      - wheel/Ctrl+/- zoom, percent entry, drag pan, metadata panel.
+      - decode patch/flat/PNG and show in tab; graceful error for bad data.
+      - palette selector (base PLAYPAL at minimum).
+  [x] Implement text_tab.py read-only first, then editing (see phase 4):
+      - detect encoding (UTF-8 with fallback Latin-1), line endings, line
+        numbers, selection/status. Editing/save can land in phase 4.
+  [x] Implement hex_tab.py for unknown/binary lumps (offset/hex/ASCII).
+  [x] Implement palette_tab.py viewer (grid + selected color info) and map
+      summary placeholder tab (marker, format guess, lump counts/sizes).
+  [x] Double-click routing: image -> image tab, text -> text tab, palette ->
+      palette tab, map marker -> map summary/placeholder (real map tab in
+      phase 6/7), unknown -> hex tab. Reuse existing tab for same lump where
+      sensible (viewers can be per-lump tabs).
+  [x] Resource lookup for palette: current WAD PLAYPAL, else base IWAD if
+      configured, else fallback; document behavior in status text.
+  [x] Tests: detection fixtures, patch/flat decode against golden pixels,
+      palette conversion, text/binary classification, image tab smoke.
+  [~] Manual: open STBAR, PLAYPAL, DEHACKED, MAP01 and verify correct viewers (fixture equivalents tested; no IWAD present).
+
+Deliverables: type detection, palette/gfx decode, image/text/palette/hex/map
+summary tabs, double-click routing.
+Acceptance: each fixture lump opens the expected tab; images render with
+correct dimensions/palette and zoom/pan works; text displays correctly; unknown
+lumps do not crash; map lump double-click no longer opens binary nonsense.
+
+--------------------------------------------------------------------------------
+PHASE 4 - WAD EDITING: MANAGEMENT, CLIPBOARD, DRAG-REORDER, SAVE
+Status: [~] In progress
+Implementation note (2026-12-14): undo/journal, lump add/rename/delete/import/
+export, cross-WAD clipboard, map-group-aware drag reorder, save/save-as, backups,
+atomic writes, text save-back, preferences dialog and UI tests are working.
+Remaining: duplicate-map conflict dialog on paste, keyboard move up/down, edge
+auto-scroll, sort/maintenance actions, real-PWAD manual pass, and verification
+with tkinterdnd2 installed.
+Goal: Full lump-level editing and persistence, matching SLADE/fcQuakeWadTools
+convenience.
+Depends on: Phase 3.
+
+Tasks:
+  [ ] Implement undo.py command journal and integrate with WadFile:
+      - commands insert/remove/move/rename/replace data/replace range.
+      - save-point dirty tracking; Undo/Redo menu and shortcuts; command names
+        in menu/status; depth limit.
+  [ ] Lump list editing:
+      - new lump dialog (name 8 chars, uppercase, padded; optional initial
+        data/text/import), duplicate name allowed with warning.
+      - rename (F2/dialog), delete (with confirmation for map groups), copy/
+        cut/paste, duplicate.
+      - drag-reorder with insertion indicator, multi-row drag, map group drag
+        policy, edge auto-scroll, undoable; keyboard move up/down.
+      - selection preserved/restored appropriately after operations.
+  [ ] Clipboard:
+      - application-global list of deep-copied lumps (raw names/data), index
+        order preserved.
+      - paste at selected insertion point (or end), cross-WAD tabs; map group
+        paste copies all lumps; conflict dialog for duplicate map markers
+        (rename/overwrite/cancel) at least for maps.
+      - cut = copy + delete as one undoable action? (choose two undo steps or
+        grouped; document).
+  [ ] Import/export:
+      - import lumps from files (single/multiple, raw bytes; image files keep
+        original bytes initially; phase 5 offers conversion).
+      - import lumps from another WAD (dialog with selection/filter, position,
+        conflict policy).
+      - export selected lumps to files (raw; extension by detected type).
+      - external drag-drop integration via tkinterdnd2 (safe optional import):
+        parse dropped paths like fcQuakeWadTools, import files or open WADs.
+  [ ] Save flow:
+      - Save (disabled/redirected to Save As for IWAD), Save As, Save All.
+      - backup .bak and atomic writes; error dialogs preserve original.
+      - update tab title/dirty state; recent files.
+      - unsaved prompts on tab/app close; map tab hooks stubbed for later.
+      - WAD menu: validate namespaces/map groups, sort lumps, move to top/
+        bottom; maintenance actions deferred.
+  [ ] Text tab editing/save into lump with encoding preservation; revert.
+  [ ] Preferences UI (basic): last folder, IWAD path, recent files, backup,
+      undo depth; theme later.
+  [ ] Tests: undo/redo sequences, save-point dirty behavior, clipboard cross-
+      WAD, reorder/map-group moves, import/export round-trip, atomic save
+      failure simulation.
+  [ ] Manual acceptance with fixture + real PWAD: edit, save, reopen, verify
+      in SLADE/other tool that bytes/order are as expected.
+
+Deliverables: editable WAD tabs, clipboard, drag-reorder, import/export,
+undo/redo, save/save-as, prefs basics.
+Acceptance: copy a lump between two open WADs and save both; drag a marker
+group and its order persists across save; undo returns to exact saved state and
+dirty marker clears; text edits round-trip; external file drop works when
+tkinterdnd2 is installed and is cleanly absent otherwise.
+
+--------------------------------------------------------------------------------
+PHASE 5 - PALETTES, TEXTURE COMPOSITION, BROWSERS
+Status: [~] In progress
+Implementation note (2026-12-14): resource manager (base IWAD + overrides),
+PLAYPAL/COLORMAP, TEXTURE1/2 + PNAMES composition, image import conversion,
+palette editor, and lazy thumbnail browser are implemented and tested.
+Remaining: global palette display override across open tabs, replace-from-file
+flow, TEXTURES text format, texture-set editing, sprite offset editing, and a
+dockable browser panel inside the map editor. Visual wall/flat chooser dialogs
+with previews are implemented and used by the map properties panel.
+Goal: Doom resource awareness so images, composite textures and maps can be
+edited with proper palettes and textures.
+Depends on: Phase 4.
+
+Tasks:
+  [ ] Implement core/resources.py fully:
+      - base IWAD/extra WAD resources + per-WAD overrides.
+      - palette/colormap, TEXTURE1/TEXTURE2/PNAMES, flats/sprites ranges.
+      - cache invalidation on WAD changes/save and resource preference changes.
+  [ ] Implement gfx/texturex.py:
+      - read/write (write optional this phase) TEXTURE1/TEXTURE2 and PNAMES.
+      - parse header/patch entries; validate patch indexes.
+  [ ] Implement gfx/compose.py:
+      - compose textures from patches with origins, transparency and masking;
+        missing patch fallback indicator; cache composites and thumbnails.
+  [ ] Implement gfx/imageio.py import conversion:
+      - PNG -> Doom patch/flat with palette/dithering/alpha/resize/offset
+        options; preview dialog; palette source selection.
+      - export patch/flat/PNG; keep raw bytes when not converting.
+  [ ] Implement browser_tab.py:
+      - categories walls/flats/sprites/patches, thumbnail grid with lazy
+        background decode, filter/search, size display, double-click image tab.
+      - texture browser usable as a dock panel in map editor later.
+  [ ] Extend palette_tab.py editing:
+      - edit 256 colors, import/export PAL/PNG, apply display override across
+        open tabs, save PLAYPAL into WAD; undoable WAD data replacement.
+  [ ] Image tab enhancements: palette selection (PLAYPAL variants/COLORMAP
+      preview), export PNG, replace-from-file with conversion dialog.
+  [ ] Support sprites visually: use offsets and sprite namespace; basic
+      sprite info; offset editing can be phase 10.
+  [ ] Tests: TEXTURE1/PNAMES parse/compose golden pixels, missing patches,
+      palette import/export, patch/flat encode round-trip, PNG import option
+      results, resource override precedence.
+  [ ] Manual: view TEXTURE1-composed textures from an IWAD/PWAD correctly.
+
+Deliverables: resource manager, texture composition, image import/convert,
+browsers, palette editing.
+Acceptance: texture thumbnails render correctly from TEXTURE1/PNAMES and base
+IWAD fallback; importing a PNG as a flat/patch produces a valid lump viewable
+after save; palette override affects all previews; composite texture used in a
+map renders with correct patches.
+
+--------------------------------------------------------------------------------
+PHASE 6 - MAP MODEL AND DOOM BINARY MAP I/O
+Status: [~] In progress
+Implementation note (2026-12-14): MapSet/element model, Doom binary read/write,
+map group replacement, new-map creation, map summaries, round-trip tests and
+CLI map-info are implemented. Remaining: curated game config JSON (actions/thing
+types/flags), save-as-new-marker workflow, map-convert CLI, and broader malformed
+map coverage.
+Goal: Load, edit in memory and save Doom-format maps correctly, with round-trip
+tests and no data loss.
+Depends on: Phase 5 (textures for defaults later; map IO itself depends on
+Phase 4).
+
+Tasks:
+  [ ] Implement core/maps/model.py:
+      - MapSet and element classes with references/indexes and batching.
+      - index building/validation, broken-reference detection, clone.
+      - geometry helpers (line length/angle/bbox, sector bounds/polygon later).
+      - append/remove operations that keep references consistent.
+  [ ] Implement core/maps/io_doom.py:
+      - read VERTEXES, LINEDEFS, SIDEDEFS, SECTORS, THINGS per Appendix A.
+      - validate sizes/counts and indices; report specific errors.
+      - keep SEGS/SSECTORS/NODES/REJECT/BLOCKMAP and unknown group lumps opaque.
+      - write canonical records and return lump byte dict; deterministic order.
+      - round-trip a read/write of unchanged maps and compare element values;
+        byte-level comparison where input is already canonical.
+      - handle sidedef index 0xFFFF, tag semantics, angle/type ranges, and
+        signed/unsigned conversions exactly.
+  [ ] Implement maps/mapgroup.py write/update:
+      - replace map element lumps in WadFile at correct positions; insert
+        missing optional lumps only when configured; preserve order.
+      - map rename (marker only) and new map creation (empty or copied).
+      - save map as new marker with unique name; position after group.
+  [ ] Implement core/config/gameconfig.py and initial Doom/Doom II JSON:
+      - map format, map lump order/required, flags, default textures, skills,
+        basic linedef actions/thing types/sector effects (curated subset with
+        numeric fallbacks), map bounds/limits.
+      - WAD/game detection heuristic (E1M1 vs MAP01, IWAD name hints) with
+        user override in map tab properties.
+  [ ] Implement read-only map summary/preview diagnostics:
+      - counts, bounds, textures used, missing textures, config detection.
+      - placeholder 2D preview can be minimal; full renderer is Phase 7.
+  [ ] Implement tests:
+      - synthetic minimal map round-trip; multi-sector/multi-line fixture;
+        real fixture if available; empty map; malformed counts/indices.
+      - map group replacement preserves nodes and unrelated lumps.
+      - map creation/rename/save-as and WAD undo integration.
+  [ ] CLI: `map-info` and `map-convert` (read/write Doom) using the same IO.
+
+Deliverables: MapSet, Doom map IO, map group operations, game config basics,
+map creation/rename/save-as.
+Acceptance: opening a fixture map shows valid counts; saving without geometry
+changes reproduces element lumps byte-for-byte (or documented canonical
+differences); modifying and saving preserves node lumps; malformed maps fail
+with actionable errors; WAD undo reverses map group replacement.
+
+--------------------------------------------------------------------------------
+PHASE 7 - 2D MAP EDITOR (UDB-INSPIRED)
+Status: [~] Feature-rich Doom editor; parity verification and performance QA in progress
+Implementation note (2026-12-15): the editor includes UDB-style modes, mouse
+selection/dragging, snap modifiers, drawing primitives, Make Sector, Repair
+Sectors, Cleanup Loose Geometry, geometry clipboard/Edit Selection, property
+dialogs, analysis, undo/save, and Doom binary serialization. Mixed
+multi-selection values remain unchanged unless explicitly edited. Remaining
+acceptance work is manual side-by-side UDB QA, real large-map rendering tests,
+and gaps found in those checks.
+Goal: Practical 2D map editing: viewing, selection, element modes, drawing,
+properties, undo/redo and saving into the WAD.
+Depends on: Phase 6.
+
+Tasks:
+  7a - Map tab and 2D renderer:
+  [ ] map_tab.py container, map title, toolbar, status bar, 2D/3D placeholder
+      switch, Save Map/Map Properties.
+  [ ] map2d/view.py: Tk Canvas, world<->screen transform, zoom at cursor,
+      pan (middle/space drag), fit, coordinate readout, resize handling.
+  [ ] map2d/renderer.py: layered rendering with culling:
+      background, adaptive grid (including 64-unit accents), sector fills
+      (optional brightness/texture modes later), linedefs with two-sided/
+      one-sided/color styles, direction ticks, vertices, things (sprites if
+      available, fallback boxes/direction arrows), selection highlights,
+      marquee, tool previews, map bounds.
+  [ ] Performance strategy: spatial index (grid/blockmap-like) for hit tests
+      and culling; draw only visible elements; reuse canvas item ids for
+      selection; target smooth pan/zoom on large maps (see section 9).
+  [ ] Saved view state (center, zoom) per map in options or map tab.
+  [ ] Tests: transform math, culling, item generation counts on fixtures.
+
+  7b - Selection, modes and properties:
+  [ ] map2d/modes.py base mode lifecycle and EditMode-style dispatch; modes for
+      vertices, lines, sectors, things; mode switching via toolbar/1-4.
+  [ ] selection hit tests (nearest element, topmost priority, marquee) and
+      Shift/Ctrl behavior; selection counts and focus.
+  [ ] properties panel for single and multi-selection:
+      - linedef flags/special/tag/args (format-specific), textures via browser
+      - sidedef offsets/textures, sector heights/textures/light/special/tag
+      - vertex coordinates, thing type/angle/flags/tid/args/z
+      - validation/clamping per config; apply as undoable grouped commands.
+  [ ] Basic editing:
+      - move selection (drag/arrow), snap to grid/nearest vertex-line,
+        delete with reference cleanup, copy/paste/duplicate within map,
+        select all/invert, undo/redo integration.
+      - create vertex/thing, draw line segments, split line at point,
+        join vertices, flip line, change sector floor/ceiling via drag/dialog.
+  [ ] Reference integrity: delete sector/line/vertex rules, unused side/vertex
+      cleanup options, no dangling references; error prompts for unsafe ops.
+  [ ] Tests: command execution/undo for each operation, reference cleanup,
+      snapping math.
+
+  7c - Drawing tools and advanced editing:
+  [ ] Line-chain drawing mode with preview, snapping, finish/cancel, split on
+      existing geometry.
+  [ ] Closed-sector drawing/make-sector workflow (UDB-like), sector creation
+      from selected lines; confirm behavior on open lines and overlaps.
+  [ ] Split lines by line/vertex, join lines/sectors, merge vertices, stitch
+      geometry basics; texture offset auto-align helpers (line/floor/ceiling)
+      and flip actions.
+  [ ] Copy/paste map elements across map tabs (serialize MapSet subset via
+      MapSet clone; remap references), undoable.
+  [ ] Map validation before save: required lumps, index bounds, texture name
+      lengths (Doom), missing textures/flats warnings, zero-area sectors and
+      duplicate vertices/things checks; save blocked only for fatal errors
+      with an explicit override where safe.
+  [ ] Save Map into WAD with warnings for stale nodes until Phase 8.
+  [ ] Tests: draw-sector fixture creation, splitting/joining, cross-map paste,
+      validation errors and undo.
+
+  7d - Map metadata and workflow:
+  [ ] New Map dialog (marker name, format/config, template empty/copy), Map
+      Properties (name, config, sky/default textures, options subset).
+  [ ] Map tab Save Map/Save Map As; closing prompts; WAD save integration.
+  [ ] Context menus, shortcuts, status hints, modes enable/disable correctly.
+  [ ] Manual workflow test: draw a room with a door/things, set textures,
+      save WAD, open in an external source port after node build (Phase 8).
+
+Deliverables: functional 2D map editor with modes, drawing, properties,
+selection, undo/redo, save, validation.
+Acceptance: create a new map from scratch or edit a fixture map; draw a closed
+sector with correct sidedefs/lines/vertices; set textures/heights/things; undo
+all changes back to saved state and dirty marker clears; save/reopen preserves
+edits; no dangling references after deletes; 2D view remains interactive on
+large maps.
+
+--------------------------------------------------------------------------------
+PHASE 8 - NODE BUILDING AND PLAYABLE MAP SAVE PIPELINE
+Status: [~] External builder integrated; real source-port acceptance pending
+Implementation note (2026-12-15): external-builder discovery, configurable
+command template, temporary map WAD, timeout/output capture, node lump import,
+Build Nodes toolbar action, stale-node warning and a fake-builder test are
+implemented. A real ZDBSP run using the local Ultimate Doom Builder binary
+succeeded on a fixture map. Remaining: progress dialog, per-save
+choice/remembered preference, remove-nodes option, and a source-port manual
+test.
+Goal: Make saved map geometry playable by rebuilding nodes with an external
+builder, and remove stale-node hazard.
+Depends on: Phase 7.
+
+Tasks:
+  [ ] Implement maps/nodebuilder.py:
+      - locate ZDBSP/ZenNode/BSP via preferences PATH and common executable
+        names; allow explicit path; version/executable validation.
+      - prepare a temporary WAD containing only the target map (or use a
+        temporary input file mode supported by the builder), run with timeout,
+        capture stdout/stderr, parse exit code.
+      - read rebuilt node lumps (SEGS/SSECTORS/NODES/REJECT/BLOCKMAP, GL_*
+        variants if configured) and replace them in the map group undoably.
+      - support UDMF/ZNODES path later (Phase 10).
+  [ ] UI: Build Nodes toolbar/menu action, progress/error dialog, settings,
+      "Save Map" flow: offer Build Nodes (default when builder configured),
+      Save Without Rebuilding (warning), or Cancel. Remember per-user choice.
+  [ ] Detect stale nodes after geometry/linedef edits; show warning icon in map
+      tab; never silently claim validity.
+  [ ] Save options: keep existing nodes, rebuild, remove nodes with warning.
+  [ ] Integrate node results into WAD undo and dirty tracking.
+  [ ] Tests: command invocation with a fake builder script, output parsing,
+      failure handling, timeout, temp file cleanup, stale flags; optional
+      integration test if zdbsp is installed (skipped otherwise).
+  [ ] Manual: build nodes for a test map, load in a source port (user-provided
+      binary/port) and verify geometry renders.
+
+Deliverables: external node builder integration, save pipeline, warnings.
+Acceptance: a map saved through the build flow loads correctly in a source
+port; if no builder is configured the user gets clear options/warnings; node
+build failures leave the map untouched; temp files cleaned up.
+
+--------------------------------------------------------------------------------
+PHASE 9 - 3D VISUAL MODE
+Status: [~] Textured render, free-fly camera, picking and Doom visual edits implemented
+Implementation note (2026-12-15): the 3D view now has a full-window OpenGL
+path. A GLX context is created directly on the Tk canvas and textured BSP
+geometry (walls, flats, sky and static thing sprites) is rendered at the
+window's native resolution with shader-based COLORMAP lighting. Textureless
+walls render magenta with a thin black outline and remain pickable; sprite
+draws rebind the main shader after outline rendering. Software BSP and solid
+fallbacks remain. Camera, picking, surface texture/height/light editing, and
+undo integration are implemented. Remaining: manual GLX/platform validation,
+large-map performance QA, sprite animation, dynamic lights, slopes/3D floors,
+and 2D/3D workflow polish. The 3D view remains a separate tab.
+Goal: A first-person 3D view of the map inside the map tab, designed to grow
+into UDB-style visual editing. pygame is the rendering technology.
+Depends on: Phase 8 (for valid nodes), Phase 5 (textures), Phase 7 (map tab).
+
+Design constraints:
+  - Keep all 3D code behind a renderer interface and keep pygame imports
+    optional; the 2D editor must work without pygame installed.
+  - Rendering must not block the Tk main loop unacceptably. Prefer rendering
+    during a pygame loop driven from Tk `after` ticks, or a worker that produces
+    frames while Tk blits them; never call Tk from the render loop.
+  - The renderer must support two presentation paths:
+      A. Offscreen pygame Surface rendered in memory, converted to RGB and
+         blitted into a Tk image label/canvas each frame (portable; implement
+         first).
+      B. Embedded SDL window via SDL_WINDOWID + Tk Frame (Linux/X11 fast path;
+         implement behind an option after A works).
+  - Renderer components: camera; textured wall segments; flats; sprites;
+    depth sorting/BSP traversal; resource texture cache; optional dynamic
+    light/colormap shading. Start at low internal resolution (e.g. 320x200 or
+    640x400) and scale to the view size.
+  - Geometry source: use existing BSP NODES/SSECTORS/SEGS when available for
+    correct ordering and sector visibility; fallback sector/portal traversal
+    or painter's algorithm when nodes are missing/stale, clearly labeled.
+  - Camera: position x/y/z, yaw/pitch; fly mode and gravity/floor-follow mode;
+    move speed, mouse look (captured relative motion), collision with walls
+    and floor/ceiling heights; move-to-cursor option later.
+
+Tasks:
+  9a - 3D view MVP:
+  [ ] Add requirements-3d.txt and optional pygame/numpy import handling.
+  [ ] Implement map3d/camera.py and map3d/geometry.py:
+      - build wall quads/segments and flats from MapSet/Sector geometry;
+        triangulate simple sectors (ear clipping or fan for convex); include
+        upper/middle/lower wall logic using sidedefs and sector heights.
+      - read BSP nodes for traversal when available; validate and mark stale.
+  [ ] Implement map3d/textures.py: obtain composited walls/flats/sprites from
+      ResourceManager, convert to pygame surfaces, cache, release on close.
+  [ ] Implement map3d/renderer.py (software pygame):
+      - first pass: near-plane clipping, perspective projection, wall column/
+        span rendering with textures, flat rendering, basic sky/background.
+      - add sprites/things and simple depth ordering; shading by sector light.
+      - render offscreen and present via path A; add FPS counter/diagnostics.
+  [ ] Implement map3d/view.py host frame and map tab 2D/3D switch; pause
+      rendering when tab hidden; clean shutdown of pygame resources.
+  [ ] Implement controls and status: WASD/arrows, mouse look, fly/gravity,
+      run, up/down, reset camera; Esc releases mouse; help overlay.
+  [ ] Tests: geometry builder unit tests (wall/flat counts, heights), camera
+      math, offscreen renderer smoke test without display (SDL dummy video).
+  [ ] Manual: walk around a test map; compare wall/flat textures and sector
+      heights with the 2D layout; handle missing textures gracefully.
+
+  9b - Optional fast embedding and visual editing groundwork:
+  [ ] Implement SDL_WINDOWID embedding path behind a preference; fall back to
+      offscreen if it fails; document platform caveats.
+  [ ] Implement surface picking (ray vs walls/flats) and highlight; camera
+      "look at" and selected-surface info display.
+  [ ] Add 3D selection hooks and visual panel shell for Phase 10; no editing
+      required to close Phase 9.
+
+Deliverables: pygame-based 3D view integrated with map tabs, camera, textures,
+controls, tests.
+Acceptance: map tab opens 3D view and renders a textured, correctly ordered
+scene at interactive frame rates; navigation is stable; no pygame dependency
+leaks into 2D/core; missing nodes/missing textures degrade gracefully; view
+closes/reopens without leaking surfaces.
+
+--------------------------------------------------------------------------------
+PHASE 10 - EXTENDED FORMATS AND 3D VISUAL EDITING
+Status: [~] Doom visual-editing subset underway; UDMF and Hexen not started
+Goal: Broaden map/format support beyond Doom binary and turn the 3D view into
+a visual editing mode.
+Depends on: Phase 9.
+
+Tasks:
+  [ ] UDMF support:
+      - core/maps/io_udmf.py: tokenizer/parser for TEXTMAP (namespaced text,
+        typed values, quoted strings, comments), preserve unknown fields and
+        top-level collections; write stable, readable TEXTMAP; ENDMAP.
+      - element mapping for vertices/linedefs/sidedefs/sectors/things with
+        Doom/Heretic/Hexen/UDMF flag namespaces where config supports them.
+      - MapSet format-specific fields; ZNODES/BEHAVIOR/SCRIPTS handling as
+        opaque lumps; node builder UDMF/ZDBSP integration.
+      - config: UDMF game config JSON (flags, fields, actions, thing types,
+        defaults) curated/derived from UDB configs; unknown fields preserved.
+      - tests: round-trip a UDMF fixture, unknown-field preservation, field
+        type handling, map save/reopen, node build path.
+  [ ] Hexen binary map support:
+      - io_hexen.py with 20-byte things and 16-byte linedefs including args,
+        BEHAVIOR handling; map config and property UI adjustments.
+      - tests: fixture round-trip and editing.
+  [ ] 3D visual editing (UDB-inspired subset):
+      - surface selection via 3D picking; visual panel for wall/sidedef
+        textures/offsets, floor/ceiling flats and heights, light level; apply
+        as undoable map commands.
+      - texture alignment in 3D (offset handles/keys), copy/paste texture and
+        properties between surfaces, thing placement from 3D optional.
+      - selection highlight and camera moves (move-to-surface/cursor).
+  [ ] Text/scripting enhancements:
+      - lightweight syntax highlighting engine for ACS/DECORATE/ZScript/
+        DEHACKED/UDMF via JSON language definitions (keywords/comments/
+        strings/numbers/functions), find/replace with regex, goto line,
+        bracket matching optional.
+      - no full language server/compiler; keep editor responsive.
+  [ ] Audio preview (optional): MUS/MIDI via pygame.mixer or system player;
+      WAV/OGG; entry tab with play/stop/loop; never block UI.
+  [ ] Map tools polish: texture/flat usage lists, missing resources report,
+      map checks (UDB-like subset: stuck things, missing textures, unused
+      sectors/vertices, duplicated things), texture alignment helpers,
+      prefab save/insert, cross-map clipboard refinements.
+  [ ] WAD maintenance (SLADE-inspired subset): remove unused patches/textures/
+      flats, remove duplicate entries, validate TEXTURE1/PNAMES references,
+      with preview and undo.
+  [ ] CLI expansion: map convert between formats where supported, texture
+      set dump, batch validation.
+  [ ] Tests for each new codec and for format-specific UI field mapping.
+
+Deliverables: UDMF and Hexen map support, 3D visual editing subset, script
+highlighting, audio preview, map/maintenance tools.
+Acceptance: open/edit/save/reopen UDMF and Hexen maps without losing unknown
+fields; node builder works for UDMF; 3D edits apply correctly and undo; syntax
+highlighting does not affect save bytes; maintenance actions operate undoably
+and validate before writing.
+
+--------------------------------------------------------------------------------
+PHASE 11 - HARDENING, PERFORMANCE, PACKAGING, DOCUMENTATION
+Status: [~] Regression hardening and documentation underway; release QA pending
+Goal: Ship a stable, documented, test-covered application.
+Depends on: Phase 10.
+
+Tasks:
+  [ ] Performance profiling and optimization:
+      - lump list with 10k+ entries; texture thumbnail batches; large map 2D
+        pan/zoom and hit testing; memory usage and cleanup on tab close.
+      - lazy/mmap WAD payload loading if profiling requires it.
+      - 3D frame budget and resolution scaling options.
+  [ ] Robustness:
+      - fuzz/edge-case tests for malformed WADs, maps, patches, TEXTURE1,
+        UDMF; huge counts; truncated data; invalid UTF-8; zero-size; duplicate
+        names; path errors; permission failures; disk-full simulation where
+        practical.
+      - crash-safe save/backup/autosave; recovery prompt for backups.
+      - clear diagnostics/log file option; no tracebacks in UI.
+  [ ] UI polish:
+      - icons/toolbar assets, consistent theme, high-DPI scaling, minimum
+        window sizes, tab close buttons, tooltips, disabled states.
+      - preferences completion: colors, thumbnail sizes, keybindings editor,
+        resource management UI, node builder configuration, 3D options.
+      - accessibility: keyboard-only workflows, focus handling, text contrast.
+  [ ] Documentation:
+      - README with screenshots, installation, quick start, supported formats,
+        limitations, IWAD/node builder setup.
+      - docs/architecture.md, docs/formats.md, docs/map-editor.md, docs/cli.md,
+        docs/testing.md.
+      - in-app Help/About/Keyboard Shortcuts.
+  [ ] Packaging:
+      - PyInstaller (or equivalent) configs for Linux/Windows if desired;
+        include tkinterdnd2 tkdnd binaries correctly; document pygame optional
+        packaging; no IWADs bundled.
+  [ ] CI/local quality gates: pytest, ruff (if adopted), headless UI smoke
+      (xvfb), optional 3D dummy-video smoke; release checklist.
+  [ ] Release notes and versioning; verify all acceptance criteria from Phases
+      1-10 still pass.
+  [ ] Final license review and third-party notices; ensure config provenance
+      is documented (see section 12).
+
+Deliverables: performance tuning, robustness suite, polished UI, docs,
+packaging, release checklist.
+Acceptance: full test suite passes; manual checklist completed on Linux (and
+Windows if supported); documented limitations accurate; packaged app launches
+without developer environment; no known data-loss bugs.
+
+--------------------------------------------------------------------------------
+8. SHARED TESTING STRATEGY
+--------------------------------------------------------------------------------
+8.1 Principles
+    - Core codecs and domain logic must be testable headlessly; Tk/pygame only
+      in UI tests.
+    - Golden bytes/pixels for binary codecs; value-based assertions for maps.
+    - Every bug fix gets a regression test.
+    - No copyrighted IWADs in the repository. Generate fixtures or use
+      user-provided local files; integration tests skip when absent.
+    - Tests must not depend on the developer's home directory or config.
+
+8.2 Test layers
+    Unit: WAD header/directory, names, namespaces, map groups, detection,
+      palette, patch/flat, TEXTURE1/PNAMES/compose, map IO, model
+      operations, undo, geometry/transform math, UDMF parser.
+    Integration: open fixture -> inspect/edit/undo -> save -> reopen; cross-
+      WAD clipboard; map create/edit/save; node builder with fake process.
+    UI smoke: Tk root/tabs/list/viewers under xvfb; property panels; no
+      screenshots required initially.
+    Optional 3D: SDL_VIDEODRIVER=dummy renderer smoke tests; geometry counts;
+      manual visual checks.
+    Manual checklists: per phase, using real IWAD/PWAD and source port when
+      available. Record results in the progress log.
+
+8.3 Fixtures to create (Phase 0)
+    - minimal_pwad.wad: PLAYPAL, COLORMAP, a 16x16 patch, a 64x64 flat, PNAMES,
+      TEXTURE1 with one composite texture, a text lump, DEHACKED, an unknown
+      binary lump, MAP01 with a small valid Doom map and dummy node lumps.
+    - multi_map.wad: two map groups with shared resources; map namespaces.
+    - namespaces.wad: sprites/flats/patches markers and boundary cases
+      (unclosed marker, empty namespace, duplicate markers).
+    - malformed_*.wad: bad magic, truncated header/directory, out-of-range
+      offsets/sizes, absurd lump count, invalid names.
+    - gfx_*.lmp: patch with gaps/offsets/tall patch, flats of 64x64 and other
+      sizes, PLAYPAL/COLORMAP extracts.
+    - map_*.wad: empty map, one sector, multi-sector with door, missing
+      optional lumps, malformed indices/counts.
+    - udmf_*.wad (phase 10): minimal TEXTMAP with unknown fields preserved.
+    Fixture generator script must let tests rebuild them deterministically.
+
+8.4 Test commands
+    python -m pytest
+    python -m pytest -m "not ui"          # headless core
+    xvfb-run -a python -m pytest tests/test_ui_smoke.py
+    SDL_VIDEODRIVER=dummy python -m pytest tests/test_map3d_renderer.py
+    fcdoomwadtool.py validate <wad>
+
+--------------------------------------------------------------------------------
+9. PERFORMANCE TARGETS AND TECHNIQUES
+--------------------------------------------------------------------------------
+Targets are guidance for the development machine, not hard contracts:
+  - WAD open/parse: <100 ms for 10k lumps, <1 s for a 100 MB WAD.
+  - Lump list population/filter: <300 ms for 10k rows; filtering incremental.
+  - Image thumbnail batch: background decoding; first visible tiles <200 ms;
+    scrolling remains responsive; cancel on tab close.
+  - Map open (Doom): <1 s for 20k linedefs, <3 s for 50k.
+  - 2D map view: interactive pan/zoom >=20 fps perceived on large maps; hit
+    tests <10 ms; use culling + spatial index + canvas item reuse.
+  - Memory: close tabs release images/caches; no unbounded caches (LRU).
+  - 3D: 20-30 fps at 320x200/640x400 internal resolution on a modest desktop;
+    resolution scale preference.
+
+Techniques:
+  - Cull by visible world bounds; precompute line/thing bboxes; grid spatial
+    index for hit testing (map-space cells, not the BLOCKMAP lump).
+  - Avoid re-rendering thumbnails on resize (mirror fcQuakeWadTools's fast
+    path); reuse PhotoImage objects.
+  - Debounce wheel zoom and expensive selection updates; draw selection as an
+    overlay layer.
+  - Keep the Tk main thread free of decode/convert work; marshal via after().
+  - Profile before optimizing; keep optional fast paths (numpy, mmap, SDL
+    embedding) behind capability checks.
+
+--------------------------------------------------------------------------------
+10. DATA SAFETY AND QUALITY REQUIREMENTS
+--------------------------------------------------------------------------------
+    - Never modify or overwrite an IWAD by default. Save redirects to Save As;
+      overwrite requires explicit confirmation.
+    - Atomic writes with backups; a failed save must leave the previous file
+      intact.
+    - Preserve unknown lumps and unknown map fields byte-for-byte.
+    - Do not reencode graphics/textures unless edited; keep original bytes.
+    - Validate before save; block only on fatal corruption, warn on risky or
+      stale state (e.g. nodes).
+    - Every mutating user action must be undoable where feasible; map edits
+      must not leave dangling references.
+    - Clear user-facing errors: name the file, lump, offset/count, and likely
+      cause; log technical details separately.
+    - Version options.cfg and normalize on load; never crash on bad prefs.
+    - No secrets/telemetry/network calls. The app works fully offline.
+
+--------------------------------------------------------------------------------
+11. CODING CONVENTIONS
+--------------------------------------------------------------------------------
+    - Python 3.10+ typing, dataclasses where appropriate, pathlib for paths.
+    - Explicit imports in new code (avoid the wildcard style used by the Quake
+      editor), but keep its naming/controller patterns.
+    - Domain/codec modules must not import tkinter or pygame.
+    - Small focused classes; avoid god objects. UI controllers may be larger,
+      but core logic belongs in testable modules.
+    - Names: camel_case functions/methods/vars, PascalCase classes, UPPER_CASE
+      constants; `_private` helpers.
+    - Keep binary struct definitions in one place per format with comments
+      documenting byte layouts and signedness.
+    - No comments that merely restate code; comment format quirks, limits and
+      non-obvious decisions.
+    - Formatting: ruff/black-compatible (line length 100 if adopted); run lint
+      before merging. Tests use pytest.
+    - Prefer pure functions for conversions and small pure helpers for geometry;
+      pass resources/caches explicitly.
+    - Document public core APIs with short docstrings; keep UI text concise.
+
+--------------------------------------------------------------------------------
+12. RISKS, MITIGATIONS AND OPEN DECISIONS
+--------------------------------------------------------------------------------
+Risks:
+  R1. Tk Canvas performance on very large maps.
+      Mitigation: culling/spatial index, item reuse, optional raster fallback;
+      measure early with generated large fixtures (Phase 7a).
+  R2. pygame embedding/Tk integration fragility across platforms.
+      Mitigation: offscreen surface path first; SDL_WINDOWID optional; keep 3D
+      optional so core editor never depends on it; renderer interface.
+  R3. Node building correctness and external tool availability.
+      Mitigation: never silently use stale nodes; external builder integration
+      with clear options; test with fake builder and real zdbsp if available.
+  R4. Doom map binary subtleties (signed fields, limits, sidedef compression,
+      node variants, GL nodes).
+      Mitigation: round-trip tests, struct table, reference SLADE/UDB sources,
+      preserve unknown lumps, validate aggressively.
+  R5. UDMF complexity and unknown field preservation.
+      Mitigation: generic typed field model, preserve unknown collections,
+      do not attempt full semantic validation initially; fixture tests.
+  R6. WAD corruption/data loss from save/rewrite.
+      Mitigation: atomic saves, backups, fixture tests, no reencoding of
+      untouched data, explicit IWAD protection.
+  R7. Texture/palette resource conflicts between base IWAD and PWAD.
+      Mitigation: explicit resource precedence, per-WAD override rules,
+      diagnostics for missing patches/textures, user-configurable resources.
+  R8. Scope creep from UDB parity.
+      Mitigation: phased scope and acceptance criteria; explicitly defer
+      advanced checks/plugins; focus on core workflow first.
+  R9. Config data licensing from UDB/SLADE.
+      Mitigation: decide license before copying/deriving configs. Option A:
+      GPL-3.0-compatible project and derive configs with attribution. Option B:
+      clean-room minimal metadata authored for this project. Do not mix
+      unclear licenses. Record provenance in docs/third-party notices.
+  R10. tkinterdnd2 availability/installation differences.
+      Mitigation: optional dependency, manual Import always available, mimic
+      fcQuakeWadTools fallback logic.
+
+Open decisions (record decision + date when resolved):
+  D1. Project license: GPL-3.0 (compatible with deriving UDB/SLADE data) vs
+      permissive with clean-room configs. Recommendation: GPL-3.0 if configs
+      are derived; decide before Phase 6 config work.
+  D2. IWAD requirement: require user-selected IWAD for full previews vs allow
+      limited editing without one. Recommendation: allow open with limited
+      previews and prompt for IWAD; full functionality with IWAD.
+  D3. Priority after Doom binary editor: 3D view first (current plan) vs UDMF
+      first. Swap Phases 9 and 10 if target users need modern format support
+      sooner; update dependencies and acceptance criteria if swapped.
+  D4. Node builder strategy: external executable only for first release.
+      Recommendation: yes; vendor/pure-Python builder deferred.
+  D5. Config generation: curate minimal JSON by hand vs build-time converter
+      from UDB config files. Recommendation: minimal JSON now, converter tool
+      once license is settled (Phase 6/10).
+  D6. 3D presentation default: offscreen blit (portable) first; embedded SDL
+      optional. Recommendation: offscreen first, measure before embedding.
+  D7. WAD payload loading: eager in-memory vs lazy/mmap. Recommendation: eager
+      initially; revisit in Phase 11 with profiling.
+  D8. Packaging: plain Python/venv vs PyInstaller bundles. Recommendation:
+      document both; no IWADs or copyrighted assets bundled.
+
+--------------------------------------------------------------------------------
+13. DEFINITION OF DONE AND PROGRESS TRACKING
+--------------------------------------------------------------------------------
+Per-task done:
+  - code implemented with tests where testable
+  - manual check performed for UI behavior
+  - no new warnings/errors; lint/typecheck (if configured) clean
+  - this plan updated (task checked, notes added)
+
+Per-phase done:
+  - all required tasks checked or explicitly deferred with rationale
+  - acceptance criteria demonstrated manually and/or by automated tests
+  - test suite green
+  - progress log entry added with date, summary, test results, known issues
+
+Release done:
+  - Phases 1-11 acceptance criteria met for the documented scope
+  - README/docs accurate; installation verified on a clean environment
+  - no known data-loss/corruption bugs; backups verified
+  - license/provenance reviewed; third-party notices included
+
+CURRENT STATUS
+--------------
+Phase 0  Analysis & Scaffolding ............ [x] done
+Phase 1  WAD Core Library .................. [x] done
+Phase 2  App Shell & Lump List ............. [x] done
+Phase 3  Detection & Viewers ............... [x] done
+Phase 4  WAD Editing & Clipboard ........... [x] core editing, import, save and undo
+Phase 5  Resources & Texture System ........ [~] core done; manual/resource edge QA
+Phase 6  Map Model & Doom IO ............... [~] Doom binary core done; other formats pending
+Phase 7  2D Map Editor ..................... [~] feature-rich; parity/performance QA
+Phase 8  Node Building ..................... [~] integrated; real source-port QA pending
+Phase 9  3D Visual Mode .................... [~] textured GL/software, picking and editing
+Phase 10 Extended Formats & 3D Editing ..... [~] Doom visual subset; UDMF/Hexen pending
+Phase 11 Hardening & Release ............... [~] regression tests/docs; manual QA pending
+
+Immediate next action:
+  Continue Phase 7 verification against udb-parity-checklist.txt, prioritizing
+  real large-PWAD rendering and source-port QA. A synthetic 1024-sector BVH
+  pick-scene smoke passed; it does not replace full render/performance testing.
+  The textured 3D renderer, camera, picking, Doom visual editing, nested-sector
+  repair, and textureless-wall visibility are implemented; manual GLX and
+  side-by-side UDB validation remain. After Doom parity is verified, start the
+  UDMF/Hexen codecs and format-specific editing work in Phase 10.
+
+PROGRESS LOG
+------------
+2026-12-14  Plan v1.0 created after analyzing fcQuakeWadTools, SLADE and
+            UltimateDoomBuilder. Architecture, phase ordering, formats, UX,
+            testing and risks documented.
+2026-12-14  Plan v1.1: implementation started. Added project scaffolding,
+            requirements, README, deterministic fixture generator and 65
+            passing tests (core + UI smoke). Implemented the WAD core,
+            Tk application shell, lump list/viewers, WAD editing/clipboard/
+            drag-reorder/undo/save, resource manager, texture browser, palette
+            editor, image import conversion, Doom map model + IO, 2D map editor
+            MVP, external node builder core, and a pygame offscreen 3D preview
+            (solid average-texture colors). Remaining work is recorded in the
+            phase notes above. No copyrighted IWADs are present; real-game and
+            source-port validation is still pending.
+2026-12-14  Added import-selected-lumps-from-WAD, map texture/flat pickers in
+            the properties panel, safer sector deletion that preserves
+            neighbouring walls, tall-patch encode/decode support, new-map
+            creation, preferences dialog, dump-fix for generated GL node lumps,
+            and tkinterdnd2 registration/verification. Test suite: 65 passed.
+2026-12-14  Added map thumbnails to the lump details pane, image thumbnails,
+            visual wall/flat pickers with previews in map properties, thing
+            name and sprite previews, DOOM2 F1/F2/F3 and P1/P2/P3 namespace
+            support, real DOOM2.WAD/PWAD smoke testing, local base-IWAD and
+            ZDBSP configuration, and real ZDBSP node building validation.
+            Also fixed the Doom picture codec to skip the second unused post
+            byte used by real id sprites; real DOOM2 textures, flats and
+            sprites now decode correctly for previews and the 3D color cache.
+            Test suite: 71 passed.
+2026-12-14  Lump details pane now previews every renderable graphics type
+            (patches, sprites, flats, image files, palettes, colormaps and
+            ENDOOM), tolerates PNGs with broken ancillary-chunk CRCs found in
+            some PWADs, and supports wheel zoom plus drag-pan on the preview.
+            The 2D map editor now adjusts grid size in 50% increments with the
+            [ and ] keys. Test suite: 75 passed.
+2026-12-14  The lump details preview area is now vertically resizable by
+            dragging the divider below the preview; the chosen height persists
+            while browsing and is clamped so the details text stays visible.
+            Test suite: 75 passed.
+2026-12-14  Added Doom game executable and command-line argument preferences,
+            plus a Run .WAD button that launches the configured executable with
+            -iwad and -file using the base IWAD, resource WADs and the current
+            WAD (current WAD last for override precedence). Test suite: 80
+            passed.
+2026-12-14  Fixed texture-picker icon clicks opening an unpopulated chooser
+            (grab during ButtonPress), and added human-readable linedef flag
+            checkboxes plus named action-special and sector-tag selectors with
+            raw numeric fields. Test suite: 83 passed.
+2026-12-14  Sector selection now shades the selected sector bright green and
+            highlights every boundary linedef belonging to it. Test suite: 84
+            passed.
+2026-12-14  Grid sizes are now restricted to powers of two from 1 to 1024, and
+            [ / ] step through exactly that sequence; loaded preferences are
+            normalized to the nearest allowed size. Test suite: 87 passed.
+2026-12-14  Map properties now auto-apply on Enter, focus change, texture
+            selection and named/flag selector changes; the Apply Changes button
+            was removed. Thing properties gained a named type selector and
+            human-readable flag checkboxes with a raw value. Test suite: 89
+            passed.
+2026-12-14  First-pass textured BSP 3D renderer modeled on UZDoom's software
+            renderer: BSP cell polygons, textured walls/flats/sky, COLORMAP
+            lighting, static thing sprites and a per-pixel depth buffer, with
+            the old solid-color painter retained as fallback. Test suite: 93
+            passed.
+2026-12-14  Replaced the primary 3D path with a full-window OpenGL renderer.
+            A GLX context is created on the Tk canvas; shader-based textured
+            BSP geometry, COLORMAP lighting, sky and static sprites render at
+            the canvas resolution with no downscaling or CPU readback. Software
+            paths remain as fallback. Test suite: 94 passed.
+2026-12-14  Added immediate 2D/3D synchronization through MapTab change
+            listeners. Property, geometry, thing and undo/redo changes rebuild
+            the 3D renderer without resetting the camera; edited geometry uses a
+            MapSet-based OpenGL fallback until nodes are rebuilt. Test suite: 95
+            passed.
+2026-12-15  Continued UDB parity work recorded in udb-parity-plan.txt:
+            deferred-undo geometry paste that enters Edit Selection (accept
+            records one undo, cancel restores the pre-paste map), an AABB BVH
+            for 3D visual-mode picking, visual-mode Split Linedef and Select
+            Opposite Surfaces Map-menu actions, selection-edge Ctrl+PgUp/PgDn
+            coverage, a save/reload integration test for edited map geometry,
+            and new parity tests. Full pytest suite: 128 passed.
+
+2026-12-15  Implemented UDB-style linedef sidedef authority: the Two Sided
+            flag is derived from front/back sidedefs, properties expose
+            Back side / Back sector controls, topology edits keep flags in
+            sync, new geometry gets correct single/double-sided flags, and Map
+            Analysis reports/fixes mismatches. Full pytest suite passes.
+
+2026-12-15  Fixed stale sector references corrupting map saves: sector
+            membership caches are rebuilt before save, dropped sectors are
+            reattached, orphan sidedefs removed, and invalid references now
+            produce a MapFormatError instead of a KeyError. Vertex-line
+            merging and sector join/remove paths no longer lose sidedef
+            membership. Map Analysis can repair references. Full suite passes.
+
+2026-12-15  Added selection-based Make Sector (M / Map menu): validates a
+            closed linedef polygon, merges coincident vertices/edges, replaces
+            old interior sector data, preserves internal unselected geometry,
+            and copies source sector properties. Verified on mmm-combo MAP18;
+            full test suite passes.
+
+2026-12-15  Added a per-WAD thumbnail cache for the visual texture chooser and
+            browser, invalidated with the resource caches, plus a "Place used
+            textures first" chooser option backed by the current map. Reopening
+            choosers reuses cached Tk thumbnails. Full suite passes.
+
+2026-12-15  Changed the 3D camera to a free-fly camera: E/D move along the
+            full look axis including pitch, so altitude follows where the
+            camera is aimed. Removed gravity, the G toggle, and the gravity
+            preference. Full suite passes.
+2026-12-15  Continued UDB parity hardening: multi-selection property fields
+            show blank for mixed values and preserve untouched object values;
+            the texture chooser persists its used-first checkbox; sky panorama
+            orientation matches camera movement; and generic nested-sector
+            repair is available from the Map menu and runs during sector
+            creation. Textureless/unresolved walls render magenta with a 1px
+            black outline and remain pickable. Fixed a GL shader-state leak
+            that hid thing sprites after wall outlines. Added regression tests
+            for repair/undo/serialization, wall fill/outline/picking and sprite
+            shader binding. Full pytest suite passes. Manual UDB/GLX and
+            large-map performance QA remain open.
+2026-12-15  Synthetic large-map picking smoke built 1024 sectors, 4096
+            linedefs and 6144 pick surfaces in 0.25s; the BVH floor pick tested
+            6 surfaces. Real large-PWAD render/performance QA remains open.
+2026-12-16  Added Map > Cleanup Loose Geometry for generic coincident-vertex /
+            linedef cleanup, intersection splitting, reference repair and
+            orphan-vertex pruning with a single undo. Duplicate-linedef merging
+            preserves reversed front/back ownership and skips conflicting side
+            metadata. Fixed MapSet fallback rendering to triangulate holes; the
+            inspected MAP18 BSP is stale and the fallback had been filling hole
+            loops over child floors. Added synthetic cleanup, undo, sidedef and
+            hole-render regressions. A read-only MAP18 cleanup removed two
+            unused vertices and found no duplicate linedefs. Full pytest suite
+            passes; real-map visual retest is pending.
+2026-12-16  Added a context-aware key-action registry and Preferences > Keyboard
+            Shortcuts editor for global, 2D, 3D and menu-only actions. Chords
+            persist in options.cfg, conflicting bindings are rejected, and
+            Reset to Defaults restores UDB bindings. Default movement is UDB
+            ESDF; the current saved user profile overrides it to WASD, moves
+            mouse capture to Escape and moves texture alignment off A. Added
+            chord, UI persistence, 2D rebind, movement and release regressions.
+            No localization catalog exists in this workspace; action IDs and
+            display labels are centralized for future localization.
+2026-12-16  Started the SLADE non-map parity pass. P0.1 focused baseline and
+            P1.1 binary SWITCHES/ANIMATED detection are recorded in
+            slade-parity-plan.txt. Synthetic binary/text/ambiguous detection
+            regressions pass in tests/test_detect.py; the focused WAD/resource/
+            palette/image/texture/UI suite passes. Binary control data remains
+            read-only and unedited; legitimate control-text definitions route
+            to the text viewer.
+2026-12-16  Continued SLADE reliability work: P1.2 raw export now preserves
+            embedded PNG/JPEG/GIF/BMP bytes and uses matching suffixes, while
+            P1.3 text saves are strict and invalid palettes fail closed instead
+            of substituting a generated fallback. Targeted export, encoding,
+            detection and palette UI regressions pass.
+2026-12-16  Added SLADE P1.4/P1.5 WAD operations: move/sort/revert, saved-state
+            revert, checksums, bookmarks, view-as-text/hex and multi-entry opening;
+            the hex viewer now supports full-entry paging, offset jumps and
+            endian-aware numeric inspection. Core and UI regressions pass.
+2026-12-16  Started SLADE P1.6 external-editor support. The Preferences dialog
+            stores an external editor command, text viewers export entry-specific
+            temporary text files, watch for changes and reimport exact bytes with
+            undo/conflict handling. Unit and Tk round-trip regressions pass;
+            graphic/palette round-trip coverage remains partial.
+2026-12-16  Completed the SLADE P1.7 shell pass: Save All, Close All and app-close
+            prompts are available, and active WAD undo history is exposed from
+            the Edit menu. Save All deduplicates shared WADs across viewer tabs
+            and reports partial failures. Tk lifecycle regressions pass.
+
+--------------------------------------------------------------------------------
+APPENDIX A - DOOM BINARY STRUCTURES (LITTLE-ENDIAN)
+--------------------------------------------------------------------------------
+WAD header (12 bytes):
+    char[4]   identification  "IWAD" or "PWAD"
+    int32     numlumps
+    int32     infotableofs
+
+WAD directory entry (16 bytes):
+    int32     filepos
+    int32     size
+    char[8]   name (NUL padded, usually uppercase)
+
+Map lumps (Doom format):
+    VERTEXES   4 bytes each:  int16 x, int16 y
+    LINEDEFS  14 bytes each:  uint16 v1, uint16 v2, uint16 flags,
+                              uint16 special, uint16 tag,
+                              uint16 front_sidedef, uint16 back_sidedef
+                              (0xFFFF = none)
+    SIDEDEFS  30 bytes each:  int16 x_offset, int16 y_offset,
+                              char[8] upper, char[8] lower,
+                              char[8] middle, uint16 sector
+                              (texture field order: upper, lower, middle)
+    SECTORS   26 bytes each:  int16 floor_height, int16 ceiling_height,
+                              char[8] floor_flat, char[8] ceiling_flat,
+                              int16 light_level, int16 special, int16 tag
+    THINGS    10 bytes each:  int16 x, int16 y, uint16 angle,
+                              uint16 type, uint16 flags
+                              (angle 0-359; some tools store int16)
+    SEGS      12 bytes each (opaque)
+    SSECTORS   4 bytes each (opaque)
+    NODES     28 bytes each (opaque; GL nodes variants differ)
+    REJECT    ceil(num_sectors^2 / 8) bytes (opaque)
+    BLOCKMAP  header + offsets + blocklists (opaque)
+
+Hexen map differences (Phase 10):
+    THINGS    20 bytes: uint16 tid, int16 x, int16 y, int16 z,
+                        uint16 angle, uint16 type, uint16 flags,
+                        uint8 special, uint8 args[5]
+    LINEDEFS  16 bytes: uint16 v1, uint16 v2, uint16 flags, uint8 special,
+                        uint8 args[5], uint16 front_side, uint16 back_side
+    BEHAVIOR: compiled ACS bytecode; preserve opaque.
+
+UDMF (Phase 10):
+    TEXTMAP: textual namespace with typed key/value definitions for
+             thing/vertex/linedef/sidedef/sector and unknown blocks.
+    ENDMAP:  terminates the map group.
+    ZNODES/BEHAVIOR/SCRIPTS: opaque or later node-builder outputs.
+
+Map lump order used for writing (Doom):
+    THINGS, LINEDEFS, SIDEDEFS, VERTEXES, SEGS, SSECTORS, NODES, SECTORS,
+    REJECT, BLOCKMAP
+    Optional/variant lumps preserved in place when present:
+    GL_VERT, GL_SEGS, GL_SSECT, GL_NODES, GL_PVS, BEHAVIOR, ZNODES, SCRIPTS.
+
+--------------------------------------------------------------------------------
+APPENDIX B - GRAPHICS FORMATS SUMMARY
+--------------------------------------------------------------------------------
+Doom patch header (8 bytes + width * uint32 offsets):
+    uint16 width, uint16 height, int16 left_offset, int16 top_offset
+    uint32 column_offsets[width]
+  Column posts:
+    uint8 topdelta; 0xFF ends the column
+    uint8 length; uint8 padding; uint8 pixels[length]
+    Special tall-patch marker topdelta = 254; treat per SLADE/patch rules.
+  Decode to indexed pixels with transparency; encode from an indexed image
+  with offsets and column runs (split around transparent pixels).
+
+Flat:
+    Raw row-major palette indices; standard Doom 64x64 (4096 bytes).
+    Infer dimensions from namespace/size (square root where possible); support
+    nonstandard sizes for ports where detection is confident.
+
+PLAYPAL:
+    14 palettes * 256 entries * 3 bytes = 10752 bytes. Palette 0 is the base
+    palette for normal graphics. Each entry RGB 0-255.
+
+COLORMAP:
+    34 light levels * 256 remap indices = 8704 bytes (Doom). Use for shaded
+    previews and 3D lighting approximation.
+
+PNAMES:
+    int32 nummappatches; char[8] patch_names[num]
+
+TEXTURE1/TEXTURE2:
+    int32 numtextures; int32 offsets[num]
+    per texture:
+      char[8] name; uint32 masked (unused); uint16 width; uint16 height;
+      uint32 columndirectory (unused); uint16 patchcount;
+      patchcount * { int16 origin_x, int16 origin_y, int16 patch_index,
+                     int16 stepdir, int16 colormap } (10 bytes each)
+
+TEXTURES (ZDoom text format): Phase 10 read/compose support, optional write.
+
+--------------------------------------------------------------------------------
+APPENDIX C - NAMESPACE AND MARKER CONVENTIONS
+--------------------------------------------------------------------------------
+    S_START/SS_START ... S_END/SS_END     sprites
+    F_START/FF_START ... F_END/FF_END     flats
+    P_START/PP_START ... P_END/PP_END     patches used by TEXTURE1/2
+    TX_START ... TX_END                   ZDoom standalone textures
+    HI_START ... HI_END                   high-resolution/hires replacements
+    Generic NAME_START/NAME_END           treat as a namespace with that name
+    Map markers: E1M1..E9M9 (Doom 1), MAP01..MAP99 (Doom 2), plus Hexen/UDMF
+    map names using the same conventions; a marker is followed by map lumps.
+    Marker lumps are normal WAD lumps; preserve them and their order.
+    Detection must tolerate missing end markers and duplicate markers; report
+    them as validation warnings rather than rejecting the WAD.
+
+--------------------------------------------------------------------------------
+APPENDIX D - KEY REFERENCE FILES IN THE EXAMPLE TOOLS
+--------------------------------------------------------------------------------
+fcQuakeWadTools:
+    fcwadeditor.py
+      WADEditor controller and tabs             ~line 1810
+      WADFile model                             ~line 250
+      ImageViewerTab                            ~line 399
+      WADViewerTab, selection, drag reorder      ~line 715-1269
+      ImportProgressTab / threaded import        ~line 1272-1384
+      external file drop setup                   ~line 1980
+      open/save/close, clipboard, edit commands  ~line 3050-4620
+    fcwadtool.py  (codecs/serialization)
+    options.cfg   (preferences example)
+    README.md     (feature list and conventions)
+
+SLADE:
+    src/Archive/Archive.h, ArchiveEntry.h, ArchiveDir.h
+    src/Archive/Formats/WadArchiveHandler.cpp
+    src/Archive/EntryType/EntryType.cpp, EntryDataFormat.cpp
+    dist/res/config/entry_types/*.json
+    src/Graphics/SImage/SImage.h, src/Graphics/SImage/Formats/SIFDoom.h
+    src/Graphics/CTexture/ (TextureXList, PatchTable, CTexture)
+    src/SLADEMap/MapObject/*, src/SLADEMap/MapFormat/DoomMapFormat.h
+    src/MapEditor/ (MapEditor, MapEditContext, UndoSteps, Renderer/2D,3D)
+    src/TextEditor/, src/UI/MainWindow.cpp, src/MainEditor/UI/ArchivePanel.cpp
+
+UltimateDoomBuilder:
+    Source/Core/Map/MapSet.cs and element classes
+    Source/Core/IO/DoomMapSetIO.cs, HexenMapSetIO.cs, UniversalMapSetIO.cs
+    Source/Core/Editing/UndoManager.cs, ActionManager.cs, EditMode.cs
+    Source/Core/VisualModes/ and Source/Plugins/BuilderModes/
+    Source/Core/Rendering/Renderer2D.cs, Renderer3D.cs, Plotter.cs
+    Source/Core/Data/DataManager.cs, WADReader.cs
+    Build/Configurations/ and Includes/ (game metadata examples)
+    Source/Core/Config/GameConfiguration.cs, ConfigurationInfo.cs
+
+--------------------------------------------------------------------------------
+APPENDIX E - GLOSSARY
+--------------------------------------------------------------------------------
+    IWAD: id Software main data WAD (doom.wad/doom2.wad); never modified
+          without explicit confirmation.
+    PWAD: user/community patch WAD; the normal editing target.
+    Lump: one filepos/size/name entry in a WAD directory.
+    Namespace: convention-based grouping of lumps via *_START/*_END markers
+               (sprites, flats, patches).
+    Map group: map marker plus its consecutive map lumps.
+    Patch: Doom column-based graphic with transparency and offsets.
+    Flat: raw indexed square texture used for floors/ceilings.
+    Composite texture: TEXTURE1/TEXTURE2 definition assembled from PNAMES
+               patches; what walls/skies use.
+    Node lump: SEGS/SSECTORS/NODES (and GL_* equivalents); required for
+               vanilla rendering, generated by a node builder.
+    UDMF: Universal Doom Map Format; textual TEXTMAP representation.
+    MapSet: our mutable, reference-correct in-memory map model.
+    Visual mode: first-person 3D map view/editor, inspired by UDB.
+================================================================================
+END OF PLAN
+================================================================================

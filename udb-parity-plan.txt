@@ -1,0 +1,875 @@
+================================================================================
+FCDOOMWADTOOLS - ULTIMATE DOOM BUILDER PARITY PLAN
+================================================================================
+Created: 2026-12-14
+Last updated: 2026-12-15
+Source of truth for UDB behaviour: /mnt/userdata/Repos/UltimateDoomBuilder
+Target: a UDB user moving from Windows to Linux sees no meaningful behavioural
+difference in the 2D map editor and the 3D visual mode.
+
+This is a living plan. Each step has a status marker:
+  [ ] not started   [~] in progress   [x] done   [!] blocked/decision needed
+
+--------------------------------------------------------------------------------
+1. SCOPE
+--------------------------------------------------------------------------------
+Primary scope:
+  - Doom binary map format (the only editable format in our app today).
+  - 2D classic editing modes: Vertices, Linedefs, Sectors, Things.
+  - Drawing modes: Lines, Rectangle, Ellipse, Curve, Grid (priority order).
+  - 3D Visual Mode: camera, target picking, selection, height/brightness/
+    texture editing, thing editing, mode/action shortcuts.
+  - The editing workflow, not every UDB plugin (no UDBScript, 3D floors,
+    slopes, sound propagation, Visplane Explorer, etc. in the first pass).
+
+Secondary scope after Doom parity:
+  - Hexen and UDMF map formats (UDMF unlocks many UDB actions that are
+    UDMF-only).
+  - Advanced geometry operations (full StitchGeometry, Edit Selection).
+  - UDB plugin-like extras (Make Sector, Find & Replace, Error Check).
+
+Explicit non-goals for now:
+  - Reimplementing the Windows UI look; Tk layout stays ours.
+  - Net/update/Script editor/full game configuration editor.
+  - Full UDB plugin catalogue.
+
+Parity definition used here:
+  - Mouse semantics and modifier meanings match UDB.
+  - Default keyboard shortcuts match the shipped UDB default config.
+  - Selection, highlighting, dragging, drawing and 3D editing semantics match.
+  - Property editing is reachable the same way (right-click / double-click).
+  - Differences are only cosmetic unless documented in section 10.
+
+--------------------------------------------------------------------------------
+2. CURRENT STATE (baseline at plan creation)
+--------------------------------------------------------------------------------
+2D (fcdoomwad/ui/map_tab.py):
+  - Mode buttons only; no V/L/S/T shortcuts.
+  - Left-click selects, left-drag moves vertices/things. UDB uses left for
+    selection/marquee and right for edit/drag.
+  - No hover highlight; selection is a single set that is cleared on mode
+    change.
+  - No marquee modifier semantics (Shift add / Ctrl subtract / Ctrl+Shift
+    intersect), no paint selection, no selection order.
+  - No UDB grid direction ([ increases grid size in UDB; ours is opposite),
+    no Alt+G, no dynamic grid, no Home/Space pan parity.
+  - Draw Lines only; no rectangle/ellipse/curve/grid modes; right-click does
+    not finish.
+  - No geometry stitch on drag, no snap-to-geometry vs snap-to-grid inversion
+    with Shift/Ctrl, no Alt grid-increment/cardinal snap.
+  - Property editing is a permanently visible sidebar, not a UDB-style edit
+    dialog invoked by right-click/double-click.
+  - Sectors are hit-tested by point-in-polygon; UDB uses nearest linedef +
+    cursor side.
+  - Things selection ignores sector/thing synchronization.
+
+3D (fcdoomwad/ui/map3d_tab.py, map3d_gl.py, map3d_renderer.py):
+  - Read-only camera preview. WASD+QE movement, drag-to-look, F fly, R reset.
+  - No picking, highlight, selection, or editing.
+  - Camera starts at player start (UDB starts at 2D cursor when camera sync is
+    on), no Ctrl/Shift mode-switch semantics.
+  - No gravity (UDB default off, G toggles), no pitch clamp parity.
+  - GL renderer has no overlay pass, no per-surface identity.
+  - pygame fallback is a solid/textured painter without editing support.
+
+Global UI (fcdoomwad/ui/app.py):
+  - bind_all steals keys from map canvas; Ctrl+C/X/V, Delete, brackets have
+    generic lump/grid behaviour.
+  - No routing of mode-specific actions to the focused map/3D tab.
+
+--------------------------------------------------------------------------------
+3. ARCHITECTURE TARGET
+--------------------------------------------------------------------------------
+3.1 Editing backend
+  - Map model objects remain identity based (MapVertex etc.).
+  - Add per-element `selected` and `groups` fields (10 group bits) so selection
+    persists across modes and can be shared between 2D/3D and undo snapshots.
+    Selection/groups are serialized in MapSet.to_state/from_state for undo
+    round-trips, but excluded from Doom map writing.
+  - Add a map clipboard (vertices/lines/sectors/things + properties) for
+    Ctrl+C/Ctrl+X/Ctrl+V parity.
+  - Add geometry tools module `fcdoomwad/core/maps/geometry.py`:
+      split_linedef, split_linedef_at_point, merge_vertices, stitch_geometry,
+      join_sectors, merge_sectors, flip_linedef, flip_sidedefs,
+      delete_and_stitch, sector_polygon, selection bounds.
+    Implement UDB's CLASSIC/MERGE/REPLACE merge modes (default REPLACE).
+
+3.2 2D frontend
+  - Split input/selection/drag/draw out of MapTab into a small controller layer
+    (`fcdoomwad/ui/map_edit_mode.py` or private classes in map_tab.py):
+      ClassicModeBase, VerticesMode, LinedefsMode, SectorsMode, ThingsMode,
+      DragGeometryMode, DrawGeometryMode, DrawRectangleMode, DrawEllipseMode,
+      DrawCurveMode, DrawGridMode, EditSelectionMode (later).
+  - MapTab stays the container: canvas, properties sidebar/dialog, toolbar,
+    status, undo integration, save/build-nodes.
+  - Renderer keeps Tk canvas drawing, but adds:
+      hover highlight layer (UDB highlight color amber),
+      selection colors (red-orange), selection numbers,
+      UDB-style grid (normal + 64-unit major grid), direction ticks,
+      marquee colour by selection mode.
+  - Input priority: canvas bindings first; global bind_all handlers must defer
+    to active MapTab/Map3DTab.
+
+3.3 3D frontend
+  - Map3DTab works on the same MapSet objects as MapTab (`map_tab.map`), not a
+    private clone. Undo/redo rebuilds are propagated through the existing
+    listener and picking caches are rebuilt.
+  - New module `fcdoomwad/ui/map3d_pick.py`:
+      VisualSurface (flat/wall part/thing), VisualPickScene with ray picking,
+      flood selection by texture/height, surface bounds and triangles.
+    CPU picking is used for both GL and pygame paths.
+  - GL renderer gets an overlay pass (solid colour + alpha, depth aware) for
+    highlight/selection of picked surfaces and thing cages.
+  - pygame fallback may remain read-only until the GL path is complete, then
+    receives the same pick/overlay calls.
+  - Camera defaults follow UDB movement keys but is deliberately free-fly:
+    sync from 2D cursor, E/S/D/F movement, Shift double speed, mouse look,
+    pitch clamp, and forward/back travel along the full look direction.
+    There is no gravity toggle.
+
+3.4 Actions and preferences
+  - A single action table in `ui/actions.py` drives global, 2D and 3D key
+    dispatch. Preferences > Keyboard Shortcuts captures and persists bindings;
+    conflicts within a context are rejected. Reset restores UDB defaults.
+  - Global app shortcuts route by active tab and respect text-entry focus.
+  - UDB ESDF movement and W mouse-capture remain the reset defaults. The
+    current options.cfg profile rebinds movement to WASD, capture to Escape,
+    and texture auto-align to Q chords.
+  - Add UDB-derived preferences (grid dynamic sizing, snap-to-geometry,
+    highlight visibility, full brightness, 3D mouse speed/move speed/fov/
+    view distance/invert Y/gravity default, 2D/3D camera sync, selection sync).
+  - Do not silently change existing option names; add new keys and migrate.
+
+--------------------------------------------------------------------------------
+4. PHASE 0 - FOUNDATION AND TEST HARNESS
+--------------------------------------------------------------------------------
+Goal: make the rest of the work testable and avoid regressions.
+
+[x] 0.1 Document UDB behaviour in this plan (2D and 3D reports incorporated).
+[x] 0.2 Add a UDB parity checklist test module:
+        tests/test_udb_parity.py.
+        Use deterministic fixture maps; simulate Tk events or call mode
+        handlers directly. Test selection semantics, drag snapping, shortcuts,
+        3D pick/height edits, undo grouping.
+[x] 0.3 Add key-action registry (`ui/actions.py`) with UDB reset defaults,
+  persisted user overrides, chord capture, conflict detection and
+  context-aware dispatch across global, 2D and 3D actions.
+[~] 0.4 Add debug overlay/status option showing mode, highlight object id,
+        selection counts, snap flags, grid size, camera state. Useful for
+        manual parity checks.
+[~] 0.5 Add deterministic fixture maps for: two adjacent sectors, a shared
+        wall, a thing behind a wall, a middle texture, a sector within a
+        sector, a line crossing a sector, multiple things/sectors.
+
+Acceptance:
+  - `python3 -m pytest` passes.
+  - New parity tests run under `xvfb-run` and are skipped cleanly for optional
+    GL/pygame paths.
+
+--------------------------------------------------------------------------------
+5. PHASE 1 - 2D INPUT, SELECTION AND VIEW PARITY
+--------------------------------------------------------------------------------
+Goal: the user can move from UDB and the mouse/keyboard does what they expect
+before implementing every tool.
+
+5.1 Modes and global view actions
+[x] V = Vertices, L = Linedefs, S = Sectors, T = Things.
+[x] W enters 3D Visual Mode (and returns to the previous 2D mode when toggled).
+[x] Esc cancels volatile mode/current draw; Enter accepts draw.
+[x] Home = fit to screen.
+[x] Space held = pan view by moving the mouse (not Space+LMB drag).
+[x] Arrow keys scroll the view by 100 screen pixels / current scale.
+[x] Mouse wheel = zoom at cursor (no modifiers).
+[x] [ = increase grid size (double), ] = decrease grid size (halve) - UDB
+    action names are historically swapped; match the user-facing behaviour.
+[x] Alt+G toggles grid display; Ctrl+Alt+G toggles dynamic grid sizing.
+[x] Dynamic grid default ON: after zoom, grid size targets ~32 lines on the
+    shorter screen axis; [ ] disables dynamic sizing and changes size.
+[x] H toggles highlight rendering.
+[x] B toggles full brightness in the 2D view.
+[x] C clears selection.
+[x] Ctrl+Z / Ctrl+Y undo/redo remain map actions when a map canvas focused.
+
+5.2 Selection and highlight
+[x] Hover highlight separate from selection; amber highlight color.
+[x] Hit ranges per UDB: vertices/linedefs 20 px, things 10 px; sectors use
+    nearest linedef + cursor side.
+[x] LMB press/release with no drag toggles the highlighted element.
+[x] Empty-space LMB only clears selection when Auto Clear Selection is on
+    (default off).
+[x] LMB drag marquee: Shift=add (unless AdditiveSelect preference is on),
+    Ctrl=subtract, Ctrl+Shift=intersect, no modifier=replace.
+[x] Alt during marquee in Linedefs/Sectors toggles whether things are included
+    relative to Synchronized Things Editing (default ON).
+[x] Selection order is recorded by distance to marquee start for lines,
+    sectors and things; used for labels and gradients.
+[x] MMB = paint selection; dragging over elements toggles them (Shift additive,
+    Ctrl subtractive).
+[x] Double-left-click invokes Edit on the current highlight.
+[x] Selection persists across mode switches and is shown only where relevant.
+[x] Sectors: selecting/deselecting also selects/deselects contained things
+    when sync is ON (Alt inverts); boundary lines render as selected. Only the
+    clicked sector is selected; hole loops are never treated as selection.
+[x] Things selection respects things filters; a Thing Filters dialog is available from the Map menu.
+
+5.3 Drag/edit semantics (right mouse)
+[x] RMB press over a highlighted/selected element starts a drag; release
+    without crossing 5 px opens property editing for the highlighted/selected
+    set (sidebar focus until proper dialogs exist).
+[x] Drag moves only selected elements; dragging an unselected highlighted
+    element clears its type selection and drags only it.
+[x] Vertices drag moves selected vertices + selected things when sync ON.
+[x] Linedefs drag moves all endpoints of selected lines (adjacent geometry
+    deforms).
+[x] Sectors drag moves all boundary vertices of selected sectors + selected
+    things inside when sync ON.
+[x] Things drag moves selected things. Shift-drag clones things. Ctrl snaps
+    to another thing.
+[x] Drag snapping: Snap-to-Grid (Shift inverts), Snap-to-Geometry (Ctrl
+    inverts), Alt grid-increment, Shift+Alt cardinal directions.
+[x] Drag controller point (nearest selected vertex/thing) is highlighted.
+[x] On release: one undo entry, optional stitch/merge mode (default REPLACE),
+    snap to map integer precision.
+[x] Esc during a drag restores original positions without creating undo.
+[x] AutoDrawOnEdit default ON: RMB on empty space starts drawing (lines/
+    sectors/vertices) or inserts a thing (things mode).
+[x] Insert key inserts per mode:
+      vertices: create vertex, split a line when geom snap is active;
+      linedefs/sectors: start Draw Lines at cursor;
+      things: insert default thing (type 1 equivalent), respect filter/snap.
+[x] Delete deletes selected/highlighted elements; sectors also delete
+    selected things when sync ON; vertex delete merges degree-2 lines.
+[x] Backspace dissolve:
+      vertices: dissolve with sector preservation rules;
+      linedefs: delete lines and join sectors on both sides;
+      sectors: same as delete;
+      things: no-op.
+[x] Shift+T toggles synchronized things editing, with status feedback.
+
+Acceptance:
+  - Manual checklist on a real PWAD: click/marquee/paint, drag vertices/lines/
+    sectors/things with Shift/Ctrl/Alt, modes preserved, undo one per drag.
+  - Automated tests for modifier matrix and snap matrix.
+
+--------------------------------------------------------------------------------
+6. PHASE 2 - DRAWING MODES AND GEOMETRY TOOLS
+--------------------------------------------------------------------------------
+6.1 Draw Lines (Ctrl+D)
+[x] Enter draw mode from Ctrl+D, Insert in Linedefs/Sectors mode, or RMB on
+    empty space with AutoDraw.
+[x] LMB adds point; snapping:
+      Shift inverts grid snap, Ctrl inverts geometry snap, Shift+Alt cardinal.
+[x] Snap order: existing draw point -> nearest map vertex (stitch range) ->
+    nearest linedef (grid intersection if grid snap on) -> first draw point.
+[x] Auto-finish when clicking the first point (within snap range) with more
+    than two points; cancel degenerate two-point close.
+[x] Backspace removes last point; Ctrl+Backspace removes first.
+[x] RMB or Enter finishes; Esc cancels (or keeps mode if Continuous Drawing).
+[x] On accept: split new lines at existing lines/self intersections, merge
+    coincident endpoints, stitch to existing vertices/lines, create sectors
+    for closed loops, join open chains to existing sectors, split joined
+    sectors when not creating a new region.
+[x] New sectors copy properties and wall texture from the enclosing sector; otherwise editor defaults.
+    (floor/ceiling/wall).
+[x] One undo "Line draw"; failure withdraws the undo.
+[x] Continuous Drawing and Auto Close Drawing implemented (Map menu toggles).
+
+6.2 Draw Rectangle (Ctrl+Shift+D)
+[~] Two-click rectangle; radial mode implemented; bevel/subdivision controls partial.
+[x] Straight line fallback when X or Y equal.
+[x] Shift+wheel subdivision, Ctrl+wheel bevel/spikiness.
+[x] Place Things at Vertices option (Map menu).
+[x] Uses Draw Lines accept pipeline.
+
+6.3 Draw Ellipse (Shift+Alt+D)
+[x] Two-click bounding box/radial; subdivisions default 8 (min 3 max 512);
+    spikiness/bevel; starting angle.
+[x] Shift+wheel subdivisions, Ctrl+wheel spikiness, Ctrl+Shift+wheel angle.
+[x] Uses Draw Lines accept pipeline and shape-name undo labels.
+
+6.4 Draw Curve (Ctrl+Alt+D)
+[x] Control points, Catmull-Rom curve, live curve preview, and segment-length preference.
+    (min 16 max 4096); Shift+wheel segment length.
+[x] Closed/open handling; accepts through Draw Lines.
+[x] Backspace/Ctrl+Backspace/Esc/Enter/RMB parity.
+
+6.5 Draw Grid (toolbar until bound)
+[x] Two-click grid; horizontal/vertical slices (3x3 default), triangulate,
+    relative interpolation, lock modes NONE/HORIZONTAL/VERTICAL/BOTH.
+[x] Ctrl+wheel horizontal slices, Shift+wheel vertical slices.
+[x] Grid cells share split linedefs and create proper sectors.
+
+6.6 Make Sector (M) and Edit Selection (E)
+[x] Make Sector: click inside a closed region to create/fix a sector and
+  repair any enclosed sector boundaries in the same undoable edit.
+[x] Repair Sectors: Map menu dialog selects one or more sectors, expands to
+  outermost enclosing sectors and all enclosed descendants, and reassigns
+  boundary sidedefs from point-in-sector topology while preserving sector
+  properties. New sector creation/drawing/paste paths invoke the same repair.
+[x] Cleanup Loose Geometry: Map menu operation merges coincident vertices and
+  compatible duplicate linedefs, splits overlaps at vertices/intersections,
+  repairs references and prunes unreferenced vertices as one undoable edit.
+  Conflicting sidedef/special metadata is preserved rather than silently
+  discarded; it requires explicit user resolution.
+[x] Cleanup Loose Geometry: Map menu operation merges coincident vertices and
+  compatible duplicate linedefs, splits at existing vertices/intersections,
+  repairs references and prunes unreferenced vertices as one undoable edit.
+  Conflicting sidedef/special metadata is preserved rather than silently
+  discarded; it requires explicit user resolution.
+[x] Edit Selection: translate/rotate/scale/flip selection with grid-size
+    moves, Tab between move/rotate/scale modes, Enter/Esc accept/cancel,
+    Ctrl+Shift+wheel rotate 5 degrees.
+[x] Paste geometry places at the cursor, selects the pasted elements and
+    enters Edit Selection with a deferred undo entry (accept records one
+    "Paste geometry" undo; cancel restores the pre-paste map).
+
+Acceptance:
+  - Draw a room, corridor and inner room on a fixture map; compare vertices,
+    lines, sides, sectors, tags/flags to expected UDB-like topology.
+  - Draw shapes over existing geometry; no orphaned linedefs; undo one entry.
+
+--------------------------------------------------------------------------------
+7. PHASE 3 - 3D VISUAL MODE PARITY
+--------------------------------------------------------------------------------
+7.1 Camera and mode switching
+[x] W enters/exits Visual Mode. Selection sync with Shift is implemented;
+    camera semantics are still TODO; W returns to the 2D tab.
+[x] Camera sync default ON: enter at 2D mouse position (or view centre if
+    outside); derive Z: sector height <41 -> floor+max(16,h/2), otherwise
+    floor+41; clamp to ceiling-4. Retain previous look angles.
+[x] Camera sync OFF: use the 3D Mode Start thing (type 32000); write camera
+    back to that thing on exit.
+[x] E/S/D/F = forward/left/back/right; Shift = 2x speed. Vertical move
+    actions are not bound or implemented.
+[x] Mouse look relative to screen delta with UDB sensitivity scaling; pitch
+    clamped to +/-89 degrees; Invert Y preference is honoured.
+[x] Entering 3D captures the mouse (Tk local grab + Xlib hidden cursor and
+    recentering). W toggles capture/release; "2D Map" returns to the editor.
+[x] Free-fly camera only: no gravity toggle. E/D move along the full camera
+    look axis (including pitch), so looking up/down changes altitude; movement
+    has no floor/ceiling clamping or collision.
+[~] Orbit / unlock cursor / move camera to cursor actions: cursor unlock is W; orbit/move-at-cursor unbounded actions TODO.
+    by default).
+[x] Leaving visual mode with sync ON recenters 2D view on camera X/Y unless
+    Ctrl held.
+
+7.2 Picking, highlight and selection
+[x] Pick ray from camera forward, range 0.98 * view distance (default 2940).
+[x] Pick floors/ceilings/walls/upper/middle/lower parts and things, including
+  textureless wall polygons. Alpha-based masked picking and 3D floors remain
+  deferred.
+[x] Textureless or unresolved wall polygons render magenta (#ff00ff) with a
+  1px black outline and remain pickable in GL, BSP software, and solid fallback
+  paths.
+[x] Highlight target with amber tint; selected surfaces with red-orange tint;
+    selected things caged; animated selection optional.
+[x] LMB selects/toggles target. Shift flood = same texture; Ctrl flood = same
+    height/plane; Shift+Ctrl both; Alt stops at already selected surfaces.
+[x] C clears selection. Target info and grouped selection counts are shown in
+    the 3D status bar.
+[x] Actions fall back to highlighted object when nothing is selected.
+[x] Automatic clear selection option default off.
+[x] Thing visibility T cycles OFF / SPRITE ONLY / ON (default ON); filters
+    hide things from picking.
+
+7.3 Editing actions (default keys)
+[x] WheelUp/Down = raise/lower target/selected floor/ceiling/thing by 8.
+[x] Shift+WheelUp/Down = raise/lower by 1.
+[x] Ctrl+WheelUp/Down = brightness next/previous configured level.
+[x] PgUp/PgDn = raise/lower to nearest adjacent level. Ctrl within-selection
+    aligns selected floors/ceilings to their highest/lowest edge. Thing stacking
+    is not applicable to Doom binary things (no Z field); UDB gates it on
+    HasThingHeight the same way.
+[~] Raise/lower by 128 and by grid size implemented internally for height edits; no default binding UI.
+[x] Ctrl+RMB texture browser; MMB paste texture; Ctrl+C copy texture;
+    Shift+MMB flood-fill paste; Shift+C/Shift+V copy/paste offsets;
+    Shift+R reset classic offsets; Ctrl+Shift+R reset UDMF local transforms.
+[x] A = auto-align X, Shift+A = auto-align Y, Ctrl+A = both (approx.); Ctrl+Alt+A fit
+    textures.
+[x] Arrow keys = texture offset 1 px; Shift+arrows = 8 px; Ctrl+arrows = grid
+    size. NumPad4-9 scale X/Y/both. Ctrl+Shift+wheel rotate flats 5 degrees.
+[x] LEFT-DRAG on walls edits texture offsets (Ctrl lock horizontal,
+    Shift lock vertical, Ctrl+Shift grid-quantize). One undo per drag.
+    Right-drag is not used for geometry in 3D.
+[~] U/L toggles upper/lower unpegged. Alt+S chord slope and Ctrl+M match
+    brightness are UDMF-only and still TODO.
+[x] RMB opens UDB-style property dialog for selected objects or target; this uses real
+    UDB-like dialogs eventually (shared with 2D).
+[x] Insert inserts a thing at the cursor and opens the thing property dialog (Edit New Thing preference).
+    new-thing dialog is still TODO. Delete deletes target/selected floors/
+    walls/things (floors/walls clear their texture).
+[x] Copies/cuts/pastes things via Ctrl+C/X/V when things are selected.
+[x] Thing actions: arrows move things camera-relative by grid size; Y look
+    through thing; Ctrl+Shift+wheel rotate. Ctrl+MMB place-at-cursor, Numpad
+    scale, pitch/roll actions are still TODO.
+[x] Copy/paste properties: Ctrl+Shift+C / Ctrl+Alt+V / Ctrl+Shift+V.
+[x] Split-linedef and select-opposite visual actions implemented and exposed in
+    the Map menu while a 3D tab is active (UDB leaves them unbound by default).
+[x] Test map from current position (Ctrl+F9) builds a temporary WAD with the moved player start, launches the game, and cleans up the temp file.
+    restores start afterwards.
+
+Acceptance:
+  - Side-by-side manual test against UDB on MAP01: camera entry/exit, look,
+    move, select wall/flat/thing, raise/lower, brightness, texture choose/
+    paste, offsets, delete/insert, properties.
+  - Automated ray-pick tests and height-edit tests.
+
+--------------------------------------------------------------------------------
+8. PHASE 4 - OBJECT MODE SPECIAL ACTIONS
+--------------------------------------------------------------------------------
+Linedefs mode:
+[x] F flip linedefs (keep physical front/back).
+[x] Shift+F flip sidedefs (double-sided only).
+[x] Shift+1 / Shift+2 keep single/double-sided selection only.
+[x] Shift+C curve linedefs mode (count/distance dialog, applies immediately).
+[x] Split linedefs action available from the Map menu at cursor/midpoint.
+[x] Align linedefs added to the Map menu; floor/ceiling texture alignment is UDMF/TODO.
+[!] Apply lightfog flag is UDMF-only; not applicable to the Doom binary editor yet.
+
+Sectors mode:
+[x] J join sectors (keep dividing lines, copy properties from first).
+[x] Shift+J merge sectors (delete shared lines).
+[x] Shift+D make door dialog and resulting geometry (basic Doom door).
+[x] G brightness gradient, Ctrl+G floor-height gradient, Shift+G ceiling-
+    height gradient (selection order; at least 3 selected).
+[~] Ctrl+wheel brightness (configured levels), Ctrl+Alt+wheel floors +/-8,
+    Shift+wheel ceilings +/-8. Ctrl+Shift+wheel flat rotation is UDMF/TODO.
+[x] F flip boundary linedefs (skip front-only single-sided).
+
+Things mode:
+[x] Ctrl+Shift+A align things to nearest linedef.
+[x] Shift+L point things at cursor (Ctrl points away).
+[x] Ctrl+Shift+wheel rotate 45/5 degrees per config.
+[x] Select Similar and Thing Filters implemented; change-index UI remains TODO.
+    place things in sectors/at vertices (dialogs/actions, unbound defaults).
+[!] Thing helper overlays (event lines/dynamic light/sound radii) are Hexen/UDMF features; not applicable to Doom binary things yet.
+    (at least event lines + radius circles).
+
+Global compound actions:
+[~] Copy/cut/paste geometry places at cursor and enters Edit Selection; UDB deferred-undo paste flow partial.
+[~] Copy/paste properties (classic) implemented directly; options dialog TODO.
+[x] Selection groups 1-10 (number select, Ctrl+number assign, Ctrl+Shift+
+    number clear).
+[x] Select similar map elements.
+[x] Find & Replace mode (F3) - basic property find/replace subset.
+[x] Map analysis/error check mode (F4) - basic checks.
+[!] Rotated/custom grid setup and grid alignment are deferred: the current grid is axis-aligned.
+    reset grid; smart grid transform; Go To Coordinates (Ctrl+Shift+G).
+[~] Always-show-vertices/fixed-things-scale preferences exist; action bindings and UDMF comments TODO.
+[x] Change map element index available from the Map menu.
+[~] Undo/redo remaps selection by element id; UDB auto-select-changed option TODO.
+
+Acceptance:
+  - Action-by-action manual test matrix documented in tests or docs.
+  - Every default UDB shortcut from section 11 is either implemented or
+    explicitly listed as not applicable in section 10.
+
+--------------------------------------------------------------------------------
+9. PHASE 5 - UDB-LIKE PROPERTY DIALOGS AND UI PARITY
+--------------------------------------------------------------------------------
+[x] Replace the permanent 2D sidebar as the primary edit surface with UDB-style
+    dialogs opened by RMB/double-click and Insert-new-item flows:
+      VertexEditForm, LinedefEditForm (Doom and UDMF), SectorEditForm,
+      ThingEditForm, TextureBrowser/FlatBrowser/ThingBrowser.
+    Keep the sidebar as an inspector, but property edits must be reachable and
+    feel the same as UDB.
+[x] Live update while dialogs are open (UDB realtime editing).
+[x] Multiple selected objects: fields apply to all selected; mixed values
+  display blank and remain unchanged until explicitly edited.
+[x] Named flag checkboxes, action/special names, tag lists with counts,
+    texture previews and visual choosers.
+[x] Thing type/sprite preview, category colour and Thing Filters dialog implemented.
+[x] Toolbar state parity: Snap to Grid, Snap to Geometry, Sync Things,
+    Split Joined Sectors, Auto Clear Sidedef Textures, Draw Settings,
+    selection numbers, highlight mode, view mode (Normal/Brightness/Floor/
+    Ceiling textures), 2D/3D switch button and mode tabs.
+[x] Status/info panels: selection counts, target info, coordinates.
+[x] Preferences additions: map/visual flags added to options.cfg and the Preferences dialog.
+
+Acceptance:
+  - A UDB user can complete standard editing flows without discovering our
+    permanent sidebar first.
+  - Dialog fields match UDB names/order where practical.
+
+--------------------------------------------------------------------------------
+10. PHASE 6 - STYLING AND PARITY POLISH
+--------------------------------------------------------------------------------
+[x] UDB colors: highlight #ffac00, selection #ff4000, vertices #51a8ff,
+    grid #464646 / 64-grid #39596f, info #c6c6ff, indication #ffff80.
+    (The old green selected-sector fill in tests is retired.)
+[x] Linedef direction ticks; double-sided transparency 50%; selection numbers;
+    sector tags/effects labels; thing tags/event lines.
+[x] Things scale with zoom unless fixed scale; minimum 1.5 px draw; arrow.
+[x] Dynamic grid major grid at 64 units.
+[x] Map boundary and center cross.
+[x] Camera crosshair in 3D implemented; busy crosshair and animated highlight still TODO; target/selection
+    tint alpha and optional animated pulse.
+[x] Status/toast messages for gravity/highlight/thing visibility/sync.
+[x] Global shortcut routing: map/3D canvas handles its actions; dialog entry focus
+    protection needs a final pass.
+
+--------------------------------------------------------------------------------
+11. PHASE 7 - VERIFICATION AND PERFORMANCE
+--------------------------------------------------------------------------------
+[~] Automated parity tests cover the main implemented actions; additional coverage TODO.
+[~] Manual checklist written to udb-parity-checklist.txt; side-by-side run pending user QA.
+    tests/manual/ or docs.
+[~] Geometry stress test: 1024-sector / 4096-linedef synthetic pick-scene
+  smoke built 6144 surfaces in 0.25s and a BVH floor pick tested 6 surfaces.
+  Real large-PWAD 2D/3D rendering and GLX performance QA remain pending.
+[x] 3D picking uses a per-surface AABB BVH with nearest-first traversal and
+    distance pruning (PickResult.tested_surfaces for coverage checks).
+[~] Save/load round-trip is covered for split geometry, sector properties,
+    textures and things; audit remaining edit types TODO.
+[x] Regression tests for WAD lump editing unaffected (full pytest suite passes).
+
+--------------------------------------------------------------------------------
+12. DEFAULT UDB ACTION/SHORTCUT TABLE (from UDBuilder.default.cfg + Actions.cfg)
+--------------------------------------------------------------------------------
+Key code legend: LMB=1 RMB=2 MMB=4 Backspace=8 Enter=13 Escape=27
+Space=32 PgUp=33 PgDn=34 End=35 Home=36 Left=37 Up=38 Right=39 Down=40
+Insert=45 Delete=46 Shift=65536 Ctrl=131072 Alt=262144
+WheelUp=65530 WheelDown=65531, Shift/Ctrl/Alt prefixes are bitwise.
+
+2D modes/drawing:
+  V vertices mode; L linedefs mode; S sectors mode; T things mode;
+  W visual mode; Ctrl+D draw lines; Ctrl+Shift+D draw rectangle;
+  Shift+Alt+D draw ellipse; Ctrl+Alt+D draw curve; M make sector mode;
+  E edit selection mode; F3 find/replace; F4 error check.
+  In drawing: LMB add point; RMB finish; Enter accept; Esc cancel;
+  Backspace remove last; Ctrl+Backspace remove first;
+  Shift+wheel subdivisions; Ctrl+wheel bevel/spikiness;
+  Ctrl+Shift+wheel ellipse angle.
+
+2D view/selection:
+  LMB select/toggle; LMB drag marquee; MMB paint select; RMB edit/drag.
+  Double-LMB edit highlighted.
+  Shift add; Ctrl subtract; Ctrl+Shift intersect; Alt things sync inversion.
+  C clear selection; H highlight; B full brightness; Home fit; Space pan.
+  Left/Up/Right/Down scroll; wheel zoom.
+  [ increase grid; ] decrease grid; Alt+G toggle grid;
+  Ctrl+Alt+G toggle dynamic grid; Ctrl+Shift+G go to coordinates.
+
+2D edit:
+  Insert insert item; Delete delete; Backspace dissolve/remove draw point.
+  Ctrl+Z undo; Ctrl+Y redo; Ctrl+C copy; Ctrl+X cut; Ctrl+V paste.
+  Ctrl+Shift+C copy properties; Ctrl+Alt+V paste properties;
+  Ctrl+Shift+V paste properties special.
+  F flip linedefs; Shift+F flip sidedefs; Shift+1 single-sided only;
+  Shift+2 double-sided only; Shift+C curve linedefs;
+  J join sectors; Shift+J merge sectors; Shift+D make door;
+  G brightness gradient; Ctrl+G floor gradient; Shift+G ceiling gradient;
+  Shift+T toggle synchronized things; Shift+L point thing at cursor;
+  Ctrl+Shift+A align things to wall.
+  Ctrl+1..0 assign group; 1..0 select group; Ctrl+Shift+1..0 clear group.
+  Sectors: Ctrl+wheel brightness; Ctrl+Alt+wheel floor +/-8;
+  Shift+wheel ceiling +/-8; Ctrl+Shift+wheel rotate flat.
+  Things: Ctrl+Shift+wheel rotate thing.
+
+3D visual:
+  W enter/leave; E/S/D/F free-fly; Shift double speed;
+  LMB visual select; RMB visual edit/properties; MMB paste texture;
+  Ctrl+RMB texture select; Ctrl+C copy texture; Shift+MMB flood-fill paste;
+  Shift+C/Shift+V copy/paste offsets; Shift+R reset offsets;
+  Ctrl+Shift+R reset local transforms;
+  Wheel +/-8 height; Shift+wheel +/-1; Ctrl+wheel brightness;
+  PgUp/PgDn to nearest; arrows texture offset 1; Shift+arrows 8;
+  Ctrl+arrows grid; NumPad4-9 scale; A/Shift+A/Ctrl+A auto-align;
+  U/L unpegged; Alt+S slope; Ctrl+M match brightness;
+  T thing visibility; Y look through thing; H highlight; B fullbright;
+  C clear selection; Insert thing; Delete delete; F9 test map;
+  Ctrl+F9 test from current position.
+
+--------------------------------------------------------------------------------
+13. KEY IMPLEMENTATION DETAILS (do not lose these while coding)
+--------------------------------------------------------------------------------
+- Never add special cases for an individual WAD or lump unless the user
+  explicitly requests one. Fix invalid geometry generically through
+  validation, creation constraints, or user-invoked repair tools.
+- UDB modifier meanings are context dependent. Do not globally map Shift to
+  "add" outside selection and Shift to "invert grid snap" inside drag/draw.
+- Default Snap-to-Grid and Snap-to-Geometry are ON.
+- UDB selection is stored on elements and persists across modes; a mode only
+  draws/handles its own type but shared selections (sectors+things) matter.
+- Sectors are hovered by nearest linedef side, not point-in-polygon.
+- Sector fills must drop hole loops (polygon_loops_without_holes). Filling a
+  hole loop paints over the enclosed sectors and looks like they were selected.
+  Selection/containment must also exclude holes; MapSet.sector_at and
+  sector_contains_point handle this now.
+- Synchronized Things Editing default ON. Alt inverts it for operations that
+  include things.
+- Drag threshold: 5 px. Marquee threshold: 2 px; zero-area marquee = click.
+- Auto Clear Selection default OFF. AutoDrawOnEdit default ON.
+- UDB view modes: Normal / Brightness / Floor Textures / Ceiling Textures.
+  Selected sector fill depends on mode (floor selects floor part etc. in 3D).
+- UDB property dialogs are modal-ish but realtime; sidebar-only is not parity.
+- UDB doesn't have Select All; Ctrl+A is our app extra (keep but don't rely).
+- UDB grid dynamic sizing default ON; [ ] disables dynamic and doubles/halves.
+- 3D edit actions fall back to the crosshair target when nothing is selected.
+- 3D picking excludes geometry beyond 0.98 * view distance; things may have
+  extra distance checks when cages off.
+- 3D left-drag edits texture offsets, not geometry; right-click opens dialog.
+- Camera is free-fly; there is no gravity and movement has no collision.
+- 3D Mode Start thing (type from config) is only used when camera sync OFF.
+- Do not regress existing safe-saving/node-builder behavior while refactoring.
+
+--------------------------------------------------------------------------------
+14. PREFERENCE ADDITIONS (options.cfg)
+--------------------------------------------------------------------------------
+2D:
+  map_show_highlight (true), map_full_brightness (false),
+  map_dynamic_grid (true), map_snap_to_grid (true),
+  map_snap_to_geometry (true), map_auto_merge ("replace"),
+  map_auto_clear_selection (false), map_select_touching (false),
+  map_sync_things (true), map_auto_draw_on_edit (true),
+  map_always_show_vertices (true), map_fixed_things_scale (false),
+  map_show_selection_numbers (true), map_view_mode ("normal"),
+  map_grid_size (existing), map_highlight_range (20),
+  map_highlight_things_range (10), map_stitch_range (20).
+3D:
+  visual_show_highlight (true), visual_animated_selection (true),
+  visual_invert_y (false), visual_mouse_speed (500),
+  visual_mouse_sens_x (4), visual_mouse_sens_y (4),
+  visual_move_speed (600), visual_view_distance (3000),
+  visual_fov (90), visual_thing_visibility (2),
+  visual_sync_cameras (true), visual_sync_selection (false),
+  visual_alpha_texture_picking (true).
+
+--------------------------------------------------------------------------------
+15. RISKS / DECISIONS
+--------------------------------------------------------------------------------
+R1. Scope: full UDB parity is huge. Mitigation: implement Doom-format editing
+    parity in phases; mark UDMF/Hexen-only actions as format-gated.
+R2. Tk input: UDB captures relative mouse input and hides the pointer. Tk
+    cannot do that identically. Mitigation: relative-motion mouse-look with
+    optional pointer hiding/recentering via Xlib; document any residual
+    difference. Do not regress drag-look as a fallback.
+R3. Geometry stitching correctness: full UDB StitchGeometry is subtle.
+    Mitigation: port a focused subset (split intersections, merge coincident
+    vertices, join sectors, remove zero-length lines) with fixtures and tests;
+    expand as bugs appear.
+R4. Undo/redo identity: our undo snapshots rebuild objects. Mitigation: keep
+    selection by element IDs when snapshotting and remap after undo; also
+    serialize selected/groups.
+R5. Performance of CPU picking/2D hit testing on large maps. Mitigation:
+    spatial index/blockmap; initially per-sector/frustum culling.
+R6. GL overlay pass could alter existing rendering. Mitigation: add it as an
+    optional call after normal render, no change to texture batches; test
+    existing 3D renderer tests.
+R7. Selection/group state written to WAD? No - only in memory/undo snapshots.
+R8. Existing tests encode old behaviour (green sector fill, bracket direction,
+    left-drag move). Update them deliberately with the parity changes; keep
+    unrelated tests unchanged.
+
+--------------------------------------------------------------------------------
+16. PROGRESS LOG
+--------------------------------------------------------------------------------
+2026-12-14  Plan created after reading UDB classic and visual mode sources,
+            default key configs, and our current map/3D code.
+2026-12-14  Phase 1 implementation started: mode shortcuts, selection/
+            highlight model, mouse-button parity, grid direction/dynamic grid,
+            right-drag semantics.
+2026-12-14  Phase 1/2 baseline implemented: V/L/S/T/W, UDB mouse semantics,
+            marquee modifiers, paint selection, right-drag with Shift/Ctrl/Alt
+            snapping, Insert/Delete/dissolve, flip/join/merge/gradients,
+            UDB selection colours, dynamic grid, rectangle/ellipse/curve
+            drawing.
+2026-12-14  Phase 3 baseline implemented: 3D picking scene (flats/walls/things),
+            amber/red overlays, E/S/D/F + Shift movement, mouse look, gravity,
+            height/brightness/nearest editing, texture copy/paste/offset,
+            unpegged toggles, thing visibility, delete/insert/look-through,
+            and camera recentering when returning to 2D.
+2026-12-14  Added tests/test_udb_parity.py covering mode keys, click/marquee
+            modifiers, paint selection, right-drag snapping/undo, selection
+            colour, rectangle/ellipse/curve drawing, 3D picking/height edits,
+            and 3D thing selection/delete. Full pytest suite passes.
+2026-12-14  Added map clipboard (Ctrl+C/X/V), Shift-drag thing cloning,
+            Ctrl+Shift+A align things, Shift+L point things, Ctrl+RMB texture
+            chooser in 3D, and preference persistence for the new flags.
+2026-12-14  Fixed sector-with-holes selection rendering: only outer loops are
+            filled and sector containment now excludes hole loops, matching
+            UDB SelectSector (the clicked sector is the only selected sector;
+            its boundary lines follow, things inside use true sector tests).
+2026-12-14  Added X11 relative mouse capture for 3D visual mode. Entering 3D
+            captures the pointer, W toggles capture/release, and a 2D Map
+            toolbar button returns to the 2D editor.
+2026-12-14  Sector selection now mirrors UDB SelectSector: only the clicked
+            sector is selected; its boundary lines are selected for display;
+            hole loops are excluded from containment and fill rendering, and
+            fills are drawn outer-to-inner so holes stay visually correct.
+            Delete is now mode-specific, so deleting a sector does not delete
+            shared boundary walls that were only selected for display.
+2026-12-14  Continued parity implementation: geometry split/intersection/
+            stitch helpers, Make Sector, Make Door, Curved Linedefs, property
+            copy/paste, selection groups, Find & Replace, Map Analysis,
+            UDB-style property dialogs, view-mode fills, selection numbers,
+            map boundary/center cross, scaled things, and 3D crosshair.
+2026-12-14  More visual-mode work: left-drag texture offsets, approximate
+            auto-align X/Y, texture offset copy/paste, flood-fill texture
+            paste, thing copy/cut/paste and place-at-cursor, property
+            copy/paste, selection counts, auto-clear selection, camera sync
+            via the 3D Mode Start thing, and 3D property dialogs.
+2026-12-14  Completed a large parity pass: Edit Selection mode (move/scale/
+            rotate/flip), generic UDB-style property dialogs, selection groups,
+            geometry split/stitch/intersection helpers, nested-sector holes,
+            Make Door, Curved Linedefs, Find/Replace, Map Analysis, Select
+            Similar, view-mode fills, selection labels, map boundary/cross,
+            scaled things, camera/selection sync, 3D crosshair, texture and
+            property workflows, and Preferences UI for visual settings.
+2026-12-14  Added Draw Grid with shared split linedefs and one sector per
+            cell, Thing Filters, Map menu actions (split/align/curve/door/
+            select similar/grid), Test From Current Position using a temp WAD,
+            3D thing copy/cut/paste and place-at-cursor, and test/package
+            cleanup. Remaining items are mostly UDMF/Hexen-only or unbound
+            UDB actions.
+2026-12-14  Final parity batch: radial/continuous/auto-close/grid drawing
+            options, live curve preview, place-things-at-vertices, selection
+            group workflow, edit-selection arrow/rotate/flip controls, visual
+            selection sync, 3D thing edit dialog and index change, thing
+            filters in 3D, and documentation/preferences updates.
+2026-12-14  Added udb-parity-checklist.txt for the manual side-by-side QA pass.
+            Remaining plan items are UDMF/Hexen-only features, unbound UDB
+            actions, performance hardening for very large maps, and expanded
+            automated coverage.
+2026-12-14  Fixed 3D camera handedness: Doom map space is X-east/Y-north/Z-up,
+            so the camera right vector is (sin yaw, -cos yaw), not
+            (-sin yaw, cos yaw). Corrected the GL view matrix, software
+            renderer projection and ray sampling, sprite billboards, pointer
+            picking, ESDF strafing, thing movement, and mouse-look yaw sign.
+            This removes the left/right mirror between the 2D and 3D views.
+            Added a regression test asserting north is left when facing east.
+2026-12-14  QA follow-up fixes: triangulated selected sector fills so holes are
+            not painted; restored distinct Normal/Brightness/Floor/Ceiling view
+            modes; outlined selection numbers; live shape previews and visible
+            bevel/subdivision wheel feedback; radial/place-things verification;
+            geometry cleanup for stacked lines and drawing over existing walls;
+            Make Sector splitting of existing sectors; Align Linedefs feedback;
+            test-map temp WAD keeps all resources; polygon-with-holes
+            triangulation for 3D picking/highlights; PgUp key aliases; and
+            throttled 3D rendering plus target-lock during texture drags.
+2026-12-14  Second QA-fix batch: selected/highlighted 2D sector fills now use
+            triangulated ring geometry (holes never painted in Wireframe view);
+            polygon-with-holes strip triangulation feeds 3D picking/overlays;
+            shape previews now draw the actual rectangle/ellipse/grid; clean
+            geometry removes stacked lines and reuses shared walls when drawing;
+            Make Sector splits existing sectors; test-from-position embeds all
+            current WAD resources; and new tests cover donut fills, donut 3D
+            triangles, shared-wall drawing, open-line two-siding, continuous
+            drawing, sector making, and temp-WAD creation.
+2026-12-14  Additional QA hardening: default 2D view mode now matches UDB's
+            Floor Textures default; open lines drawn inside a sector get front
+            and back sidedefs; aligned linedefs gives feedback when already
+            aligned; test-map WADs contain current resources; and added tests
+            for donut fills/triangles, flood selection, continuous drawing,
+            shared-wall drawing, open-line two-siding, and temp WAD creation.
+2026-12-14  Floor/Ceiling texture view modes now composite the actual WAD flats
+            into a cached Pillow fill layer (palette colours, sector light,
+            world-aligned 64-unit tiling, sky colour fallback). Selection and
+            highlight tints are drawn as stippled ring overlays so the flat
+            remains visible.
+2026-12-15  Continued parity work: paste geometry now selects the pasted
+            elements and enters Edit Selection with UDB's deferred undo flow
+            (accept pushes one "Paste geometry" undo, cancel restores the
+            pre-paste map); added a per-surface AABB BVH with nearest-first,
+            distance-pruned traversal to 3D picking; added visual-mode Split
+            Linedef and Select Opposite Surfaces actions to the Map menu;
+            added automated coverage for deferred paste accept/cancel, BVH
+            candidate pruning, Ctrl+PgUp selection-edge alignment, visual
+            split, and opposite-surface selection. Full pytest suite passes.
+2026-12-15  Added a parity save/load integration test covering split geometry,
+            sector heights/textures/light/tag and thing fields written through
+            the WAD map-group replacement path and reloaded with read_doom_map.
+2026-12-15  Added keyboard-shortcut-help.txt documenting implemented, planned,
+            menu-only and UDMF-only bindings. Corrected Ctrl+Alt+D to start
+            Draw Curve as documented (it previously started Draw Ellipse);
+            Ctrl+Shift+Alt+D remains an alias.
+2026-12-15  Opinionated addition: Ctrl+RMB on a highlighted vertex in Vertices
+            mode starts Draw Lines from that exact vertex. Normal draw-finish
+            stitching/merging then applies, so open lines and closed sectors
+            connect to existing geometry. Added open-line and closed-sector
+            tests; full suite passes.
+2026-12-15  Implemented UDB-style sidedef authority for Doom linedefs. The Two
+            Sided flag is now derived from front/back sidedef presence; the
+            properties panel has Front side (read-only), Back side and (for a
+            single selection) Back sector controls. Adding/removing a back side
+            sets/clears the flag and updates Impassable for topology changes.
+            Drawing, grid/shape drawing, splitting, stitching, pasting, sector
+            creation/deletion, vertex merges and curves now keep flags in sync,
+            and back-only lines are normalized so the defined side is front.
+            Map Analysis reports flag/sidedef mismatches and can fix them.
+            Added core and UI regression tests; full suite passes.
+2026-12-15  Fixed a save crash caused by stale sector references after topology
+            edits. remove_linedef(remove_sides=False) now keeps reused sidedefs
+            registered with their sectors, vertex-line merging disposes unused
+            sides, sector joins/removals scan the actual sidedef list instead
+            of possibly stale membership caches, and MapSet.repair_references()
+            reattaches dropped sectors, removes orphan sides and rebuilds
+            sector membership. Save runs the repair before writing; Map
+            Analysis reports stale references and offers Repair References;
+            write_doom_map now reports stale references via MapFormatError
+            instead of KeyError. Added regression tests including the save-path
+            repair. Full suite passes.
+2026-12-15  Added Make Sector from Selected Lines (M with 3+ linedefs selected
+            in Linedefs mode, plus a Map menu action). It validates a single
+            closed polygon, merges coincident vertices and edges using the
+            pre-existing elements, makes merged walls two-sided and clears
+            their middle textures, replaces the old interior sector data while
+            removing only sectors that become empty. Enclosed child-sector
+            properties remain intact; the generic Repair Sectors operation
+            reconnects their boundary sidedefs to the resulting outer sector.
+            Source sector properties are copied when possible. Added tests for
+            bare loops, existing sector boundaries, open selections,
+            coincident edges and child geometry; verified on MAP18 in
+            mmm-combo.wad. Full suite passes.
+2026-12-15  Cached generated texture/browser thumbnails per WAD (keyed by WAD
+            identity, category, name and size) until the resource caches are
+            invalidated. Chooser/browser reopen now reuses Tk images instead of
+            re-decoding and compositing every texture. Added a "Place used
+            textures first" checkbox to the texture chooser, backed by the
+            current map's used wall/flat names. Added cache reuse/invalidation
+            and used-first ordering tests; full suite passes.
+2026-12-15  Added generic nested-sector topology repair. The Map > Repair
+            Sectors dialog selects enclosing sectors and includes all fully
+            enclosed descendants; sidedefs are re-owned by side-of-line
+            containment while sector properties are preserved. Sector draw,
+            grid, click-to-make, selected-line Make Sector and paste commits
+            invoke repair inside their undo transaction. Added MAP18 topology,
+            metadata, picker-wall and dialog undo tests. No WAD-specific cases.
+2026-12-15  Replaced the gravity/fly toggle with a simple free-fly camera. E/D
+            now move along the full camera look direction (including pitch), so
+            looking up/down and flying forward/back changes altitude. Removed
+            the G binding, gravity fall/clamp logic, and the gravity preference
+            and Preferences checkbox. Added a regression test for pitch-based
+            altitude movement. Full suite passes.
+2026-12-15  Closed several parity gaps: mixed multi-selection property values
+            now display blank and are preserved until edited; the texture
+            chooser remembers "Place used textures first"; sky panorama motion
+            matches camera direction; nested sectors can be repaired through
+            Map > Repair Sectors and are normalized during sector creation;
+            textureless walls render magenta with a 1px black outline and remain
+            pickable; and sprite drawing restores the main GL shader after the
+            wall-outline pass. Synthetic regressions cover repair, serialization,
+            outlines, picker surfaces and sprite shader state. Full test suite
+            passes. Manual side-by-side UDB and GLX QA remains pending.
+2026-12-15  Synthetic BVH stress smoke: 1024 sectors and 4096 linedefs built
+            6144 pick surfaces in 0.25s; a floor pick tested 6 surfaces. This
+            is not a substitute for real large-PWAD render/performance QA.
+2026-12-16  Added Map > Cleanup Loose Geometry as a generic, undoable operation
+            to merge coincident vertices and compatible duplicate linedefs,
+            split overlaps, repair references and remove unreferenced vertices.
+            Duplicate sides with conflicting metadata are preserved. Fixed
+            MapSet fallback rendering to triangulate sector holes; MAP18 has
+            stale BSP seg references, so fallback hole filling was the observed
+            z-fighting cause near nested sectors. Synthetic tests cover cleanup,
+            undo, reversed linedefs, and hole-aware GL fallback rendering.
+            Cleanup on a read-only MAP18 clone removed two unused vertices and
+            found no duplicate linedefs. Full suite passes; real-map visual
+            retest remains pending.
+2026-12-16  Added a Preferences > Keyboard Shortcuts editor for registered
+            global, 2D and 3D actions, including menu-only functions. Bindings
+            persist in options.cfg; Reset to Defaults restores UDB chords. The
+            active user profile uses WASD movement, Escape capture and Q-based
+            texture alignment, while UDB reset defaults remain ESDF/W/A.
+            Context-local conflicts are rejected and
+            movement modifiers/releases are covered by tests. No localization
+            catalogs currently exist; action labels are centralized.

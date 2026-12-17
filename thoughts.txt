@@ -1,0 +1,297 @@
+Product brief:
+
+I would like to create a Doom wad editor using tkinter and python similar to our Quake Wad tool (/mnt/userdata/Repos/fcQuakeWadTools/). It should offer similar Doom .WAD editing functionality to Slade (/mnt/userdata/Repos/SLADE/) in that you should be able to copy and paste lumps between .WADs and be able drag and drop lumps in a wad easily. When a lump is a map file, the map editing functionality should be similar to Ultimate Doom Builder (/mnt/userdata/Repos/UltimateDoomBuilder/) 
+
+1. When opening a .WAD, it should open in it's own tab in the TKinter interface showing a detailed list of the lumps.
+
+2. When double clicking a lump, the lump data should be visualized in a new tab. If the lump is an image, an image tab should open. If the lump is text, a text editor should open in a new tab. If the lump is a map/bsp however the new tab should expose our full mapping interface, the mapping interface should eventually include a 3d view (maybe provided by pyGame (keep that in mind when creating the implemenmtation plan.
+
+3. First, let's analyze the example tools provided and create an implementation-plan.txt and fill it in with a step-by-step application implementation plan that can persist so that any agent or human can read it and know what we intend to implement and in what order.
+
+=========
+
+GREAT START!!
+
+Ok, you can find iwads and pwads for testing in my main doom folder: /mnt/userdata/Games/OG_Doom/. 
+
+A few little things:
+
+In the lump viewer:
+
+It would be nice if clicking on map resource showed you a preview of the map itself.
+
+In the map editor tab:
+
+In Linedefs mode:
+
+The upper / middle / lower texture pickers should show a preview of the selected image in addition to the name. Clicking on a selection should load the complete list of flats or wall textures from the wad so you can pick visually which one you want.
+
+In Things mode: 
+
+In addition to showing the thing "type" in the sidebar we should show the name of the thing and a preview image from the wad as well.
+
+=========
+
+Ok, great! A few things:
+
+In the lump viewer:
+
+ANY image type should have a preview.
+
+Hovering over the preview image and scrolling your mousewheel should zoom the preview image in and out.
+
+In the map viewer [ and ] should make the grid larger or smaller (in 50% increments).
+
+=========
+
+
+In File -> Preferences, after resource wads and before node builder, we need to add:
+
+Doom Game executable [text field]
+Command line arguments [text field]
+
+Then in the lump viewer we need a button after the XXX shown / XXX lumps label: Run .WAD so that we can launch our doom executable with this specific wad loaded in case we want to have a quick global playthrough. It should use the iwad / pwad list specified in the resource wad dialog as the base wads in addition to the currently open wad. 
+
+=========
+
+In the map editor:
+
+In linedefs mode:
+
+When clicking on the image icon for the linedef texture, the image picker is not populating images into the view. Clicking the texture name works fine.
+
+For the linedef flags, we should have a list of checkboxes with human-readable names for the flags in addition to the raw resulting number textfield. Same with Special and Tag.
+
+=========
+In the map editor:
+
+In sectors mode:
+
+When clicking a sector, the entire sector's linedefs should be highlighted and the sector itself should be shaded in a different color, maybe (#00FF00).
+
+=========
+
+Grid Values should go down to 1 and all others should be powers of 2 up to 1024, so the grid should span: 1,2,4,8,16,32,64,128,256,512,1024. Use these exact values for our [ ] grid size increase / decrease. 
+
+=========
+
+In the map editor:
+
+Globally: Changes made in edit fields should auto-apply. We don't need the extra "Apply Changes" button. Any enter keypress after a value change should auto-apply the changes to the onject being edited. If it's a linedef, selecting a different texture from the picker should auto apply that texture to the linedef.
+
+In things mode:
+
+For the thing type we should have a human-readable name for it. For the flags, we should have a list of checkboxes with human-readable names for the flags in addition to the raw resulting number textfield.
+
+=========
+
+Perfect. Let's do a first-pass on the 3D map view. I would like to mirror as closely as possible the display map display code of latest UZDoom port here: /mnt/userdata/Repos/UZDoom/. We should display our map as closely as possible to the actual game. We are doing only display for now. Leave the movement as is, we will do movement and keys when we get a nice performant view in 3D.
+
+=========
+
+Ok, fantastic. The 3d View looks great.
+
+Now I would like to look at the Ultimate Doom Builder source (/mnt/userdata/Repos/UltimateDoomBuilder/) and replicate the 2D and 3d editing behaviour of that app as closely as possible in our app, so that a person switching from Ultimate Doom Builder in windows can jump on linux and as far as the app itself, they will see essentially no meaningful difference between the behaviours of the apps once you are inj the map editing / 3d view. Let's create a thourough step-by-step implementation plan (udb-parity-plan.txt) and then you can begin implementing.
+
+=========
+
+Ok, great first parity pass!
+
+In the map editor, sectors mode:
+
+When I select a sector containing other sectors, only the clicked sector should be selected and highlighted. Right now, when I select a sector containing other sectors it highlights other, non-clicked sectors, I'm not sure if it is also selecting them. Specifically you can see this behaviour in: 
+
+/mnt/userdata/Games/OG_Doom/pwad/mmm-combo.wad
+map01, sector containing the 4 player starts, when you click on that sector, it results in 4 sectors in the middle being selected as well.
+
+See: /home/developer/Pictures/Screenshot_2026-12-14_14-56-20.jpg
+
+Let's look at the sector selection code in UDB and mirror it as closely as possible in our app.
+
+Additionally, when we flip into 3D mode via W, let's capture the mouse so that we can navigate anywhere we want, and let's make pressing W while in the 3D mode capture and uncapture the mouse.
+
+=========
+
+Let's add an opinionated difference, CTRL+RMB over a highlighted vertex should start drawing a linedef at that vertex, this will help us fill in maps where we have sectors but we need to continue the map by drawing from an existing vertex. The vertex and line / sector merging behaviour should be the same as normal once we finish drawing the new line or sector.
+
+=========
+
+Ok, I have a question about 2 sided (army green) versus single sided (white) lines: When I select a green line and unckeck the double sided flag, it remains green and in the texture panel it keeps the back 3 textures, is that intended?
+
+Is this a bug or is this intended behaviour brought over from UDB?
+
+I think the 2-sided flag should control whether the line is white or green and whether it back textures on th eback or not no?
+
+Can you explain the logic behind this if any or whether I've encountered a bug / inconsistency? 
+
+=========
+
+Ok, I think I have found another issue.
+
+I was cleaning up some sectors / testing the editor. I deleted the I wanted to bridge 
+
+=========
+
+Ok, I have created a folder ./test-assets, I've put my test wad in there: mmm-combo.wad. I am currently working on map18. I think we may need a new function under the "map" menu "Make sector". The way it would work is:
+
+The user selects a minimum of 3 linedefs.
+These linedefs HAVE to describe an enclosed polygon (convex or concave), the smallest sector would be a tiny triangle.
+
+The user then presses the M key (which is the current "make sector" key).
+
+Then:
+
+Our function:
+
+1. Determines if the selected lines describe an enclosed area / polygon(s)?
+   if not: Create an error box telling the user: "A sector needs to be a fully closed polygon".
+   if yes, continue.
+   
+2. Find any vertices that are coincident to any others and merge them using the values and indexes of the pre-existing vertices.
+
+3. Find any edges that are coincident and merge them into one using the same metadata as the pre-existing lines. If our coincident line has a sector on what would be it's back side, make it a 2 sided linedef and remove the middle textures on both sides.
+
+4. Search for sector data inside the new polygon that includes any of our selected lines. Remove that sector data. Any unselected polygons inside the new polygon should survive this operation unmolested.
+
+5. Create a new sector polygon from the selected lines.
+
+IMPORTANT: Internal polygons do not change in any way at all. If a user makes sector out of a set of linedefs containing other sectors or linedefs, those internal unselected lines should not change. Single sided linedefs stay single sided (so floor-to-ceiling walls in our new sector), double sided lines stay double sided.
+
+=========
+
+I've encountered a strange problem. I am using our testing file:
+
+/mnt/userdata/Repos/fcDoomWadTools/test-assets/mmm-combo.wad
+map18
+
+I have a sector (#62) that completely contains a few other sectors (#78 and #79).
+Sectors 78 and 79 look like all the data is correct, but they are not showing up correctly in the 3d view (their floor shapes are shown, but no upper or lower textures) and are also not highlighting correctly in the 2D view: the containing sector, #62 highlights as if it does not see them at all (draws orange over the inner sectors). 
+
+I've closed mmm-combo.wad to let you play with it. Can you investigate?
+
+Also, can you please make sure that on the status bar, we are showing the number of the sector we are looking at and not the sector we're in? (It will make troubleshooting easier)
+
+=========
+
+Adding a special-case for this is the incorrect fix, please add to your memory that we will never do special cases for an individual wad lump again unless I specifically call for it. We should add a tool to repair the sector instead, or the application should refuse to create invalid geometry like this.
+
+Here is the behaviour that I want:
+
+If the user creates a sector inside another sector, the application should:
+
+1. Select the outermost sector
+2. Detect any fully enclosed sectors included the largest one.
+3. Temporarily store the metadata of each sector and then re-sector everything inside such that we ALWAYS generate correct doom geometry from the outer one to all the child sectors.
+4. Finally recreate all the sector geometry correctly and valid.
+
+Additionally, we should add a new menu item to the "map" menu: "Repair sectors", which would allow to select any sectors where you wish to carry out this operation. 
+
+=========
+
+Let's display textureless walls that we can see in the app as color polygons #ff00ff with a thin 1px black outline so that they are easy to pick out from the background and we know where they begin and end.
+
+=========
+
+Ok, in mmm-combo.wad map18. The area around sector 80 looks wrong in the 3d view, I tried selecting all the linedefs in that are and there is z-fighting in the 3d view as if there are superfluous linedefs I am unable to remove. Let's create a "Map -> Cleanup loose geometry" function that will iterate through the entire map to remove any coplanar or coincident geometry and merge everything into a tight map that will display correctly. Remember, NO SPECIAL CASES FOR AN INDIVIDUAL WAD. We need to absolutely ensure that any special case code is GONE. I've now closed the app so you can have a look.
+
+=========
+
+Ok, I have an opiniated change to make: I'm never going to get used to ESDF as the movement system. I need WASD. Let's add a "Preferences -> keybinds" screen and make ALL of our functions bindable to different keyboard keys where they persist via the options.cfg file. Once that system is working let's treat UDB as default, but let the user put any function they want on any key they want, I need to rebind my keys to non-UDB default because I'm weird.
+
+=========
+
+Regression:
+Things are once again not showing up.
+
+Opinionated changes for the 2D editor:
+
+LMB:
+Should select whatever you click on.
+If you click on empty space, it should clear the selection.
+
+RMB:
+Right clicking should just select what you right clicked on and not bring up a duplicate version of the information on the sidebar, it should already be there.
+
+Enhancement:
+In the preferences menu:
+Show highlight and selection in visual mode should have color and alpha controls so we can control how bright the highlight is.
+
+=========
+
+Ok, now we're going to want to go on a parity run with SLADE:
+/mnt/userdata/Repos/SLADE/
+The first thing is we need a slade-parity-plan.txt with the caveat that anything related to map editing in slade is not going to be necessary as most of that functionality we are bringing over from UDB. With that in mind, you can scan the repo and prepare our parity document so it can serve as our North star while we develop.
+
+=========
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

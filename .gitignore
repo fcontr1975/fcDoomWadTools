@@ -1,0 +1,31 @@
+# Generated preferences (created on first launch)
+options.cfg
+
+# Python caches and build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Test and tool caches
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+venv/
+
+# Editor/backup files
+*.bak
+*.tmp
+*~
+
+# Local test assets and real game data (never commit WADs/IWADs)
+test-assets/
+*.wad
+*.WAD
+*.pk3
+*.PK3
+!tests/fixtures/*.wad

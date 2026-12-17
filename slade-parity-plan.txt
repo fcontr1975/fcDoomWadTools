@@ -1,0 +1,754 @@
+================================================================================
+FCDOOMWADTOOLS - SLADE NON-MAP PARITY PLAN
+================================================================================
+Created:        2026-12-16
+Last updated:   2026-12-16
+Reference:      /mnt/userdata/Repos/SLADE/
+Reference HEAD: f6727f1a510ff877824605dfd334dbf209f86ec5 (2026-12-12)
+Target:         fcDoomWadTools, Python/Tkinter, Linux-first
+
+PURPOSE
+-------
+This is the living, detailed roadmap for bringing SLADE's archive and resource
+editing capabilities into fcDoomWadTools. It is intended to let the next
+developer choose the next safe increment, find the relevant source, and know
+what evidence is required before calling that increment complete.
+
+The project-wide roadmap and release status remain in implementation-plan.txt.
+The map-editing roadmap is udb-parity-plan.txt. Keep their summaries and this
+plan synchronized when shared infrastructure or release scope changes.
+
+Status markers:
+  [ ] not started or not yet verified
+  [~] partially implemented or verified
+  [x] implemented AND acceptance criteria verified
+  [!] blocked; record the reason and decision needed
+
+The baseline below is a source inspection, not a declaration that all existing
+features were tested. No SLADE GUI comparison or test suite was run solely to
+create this document. Do not mark a feature [x] just because a class, parser,
+menu item, or filename exists; record the tests and manual comparison where
+appropriate. Preserve earlier progress; append dated entries to section 10.
+
+--------------------------------------------------------------------------------
+1. SCOPE AND DEFINITION OF PARITY
+--------------------------------------------------------------------------------
+IN SCOPE
+  - SLADE's non-map archive workflows, resource formats, entry viewers/editors,
+    conversions, texture and palette tools, maintenance, automation, and the
+    application infrastructure needed to use them.
+  - Doom WAD first, then ZIP/PK3 and related source-port packages; all other
+    non-map formats and tools supported by this SLADE snapshot remain in scope
+    for later milestones. The format and feature inventories below are not a
+    license to silently drop the long tail.
+  - A map as an archive resource: recognize its boundaries, show the existing
+    preview, open it in our UDB-style editor, and preserve/copy/import/export/
+    reorder/delete its component entries safely. Nested WADs inside packages
+    are also archive work.
+  - Resource analysis that READS map references to protect textures or patches
+    during archive maintenance. Obtain that information from the shared map
+    models; this plan does not define map editing behavior.
+  - ACS and other script text as resources, including compilation of selected
+    script entries. Coordination with map-owned scripts is described below.
+
+OUT OF SCOPE FOR THIS PLAN
+  - Reproducing SLADE's 2D/3D map editor, geometry tools, map property dialogs,
+    map checks, node building, map testing, or map-specific search/replace.
+    UDB parity owns these, including Doom/Hexen/UDMF map codecs and map script
+    integration. Do not implement SLADE's separate map workflow as well.
+  - Editing a map to make an archive-maintenance operation work. A map-reference
+    reader may be used, but the operation must not rewrite a map.
+  - Pixel-perfect copying of wxWidgets UI, SLADE branding, or a requirement to
+    reproduce a reference bug or unsafe behavior.
+
+Parity means the same supported user outcomes and format semantics, not just
+similar-looking screens. For each in-scope reference capability, establish
+whether SLADE detects, previews, imports, exports, converts, edits, writes, or
+creates it; match the operations it actually supports. Source registrations do
+not prove that all of those operations work. A deliberate safety or workflow
+difference must be documented and tested rather than presented as parity.
+Keep existing user preferences and UDB-derived map keybindings intact; do not
+silently replace them with SLADE defaults.
+
+The snapshot above fixes the comparison target. Re-scan its registries and
+actions when intentionally updating the reference revision. Unknowns below are
+open work, not evidence that the corresponding capability is absent.
+
+--------------------------------------------------------------------------------
+2. CURRENT BASELINE AND EARLY RISKS
+--------------------------------------------------------------------------------
+These observations refer to the current source, not a fresh runtime audit.
+Representative source and test locations are listed in section 9.
+
+  [~] WAD and shell: Doom IWAD/PWAD open in multiple tabs; lump list/filter,
+      selection, map groups, copy/cut/paste, drag reorder, new/import/export/
+      rename/delete, undo/redo and dirty save points exist. The GUI protects an
+      IWAD from in-place save; atomic WAD saves and optional backups exist.
+      CLI inspection and basic lump operations also exist.
+  [~] Detection and browsing: name/signature/namespace-based detection, image
+      and map previews, a texture/flat/sprite browser, resource WADs, and base
+      IWAD lookup exist. These cover a subset of SLADE's registered types.
+  [~] Graphics: Doom patch/flat codecs, common embedded image viewing, PNG
+      export and importing an image as a patch/flat exist. The import dialog
+      offers palette, dithering, alpha, offset, and flat-size options. The image
+      tab is a viewer, not SLADE's image editor or batch converter.
+  [~] Palette: PLAYPAL parsing, color editing, PAL import/export and COLORMAP
+      lookup exist; SLADE's full palette and translation tools do not.
+  [~] Text: editable text with line numbers, save/revert and simple Find exists;
+      the structured syntax-aware editor and Find+Replace are not present.
+  [~] Classic texture core: PNAMES and TEXTURE1/2 parsing/building and composite
+      previews exist. There is no visual texture/patch-table editor. TEXTURES
+      is routed to a text editor, not composed by a ZDoom texture parser.
+  [~] Binary: unknown data, PNAMES, TEXTUREx, COLORMAP, ENDOOM and detected
+      audio currently fall back to a read-only hex viewer, limited to the first
+      128 KiB. SLADE's hex panel is also read-only in this reference, but has
+      additional navigation and numeric interpretation.
+  [ ] ZIP/PK3, directory and other archive handlers; audio playback/conversion;
+      specialized binary/ANSI editors; general Lua scripting and SLADE's
+      archive maintenance workflows are not present in the inspected paths.
+
+Concrete issues to cover before building on the affected code:
+  1. fcdoomwad/core/detect.py classifies nonempty entries named SWITCHES or
+     ANIMATED as text without validating their binary formats. A text save can
+     be unsafe.
+  2. fcdoomwad/ui/wad_tab.py exports every detected embedded image with a .png
+     suffix while writing the original bytes. A JPEG/GIF/BMP can be mislabeled.
+  3. fcdoomwad/core/gfx/texturex.py reads but discards the TEXTUREx masked and
+     column directory fields, then writes zeros for them. Its builder is not yet
+     a general lossless texture-editing backend.
+  4. An invalid palette in fcdoomwad/ui/viewers.py reports an error but falls
+     back to a generated palette. Make sure a failed parse cannot lead to
+     replacing the original entry with fallback data.
+  5. Text save currently uses replacement encoding for unencodable characters
+     and normalizes line endings on editing. Audit and make any lossy change
+     explicit before promising lossless resource editing.
+
+Do not treat these observations as permission for a broad unrelated rewrite.
+Write focused regression tests, preserve existing working paths, and fix each
+issue in the phase that first depends on it.
+
+--------------------------------------------------------------------------------
+3. REFERENCE CAPABILITY INVENTORY
+--------------------------------------------------------------------------------
+3.1 Archive and application workflows
+  [~] Multiple archives, tabs, open/save/save-as, recent files, dirty prompts,
+      undo/redo, entry metadata, filtering and previews.
+  [ ] Save All/Close All, recent-file and bookmark management across archives.
+  [~] Entry create/import/export, rename/delete, selection, clipboard, ordering,
+      and WAD map-group handling.
+  [ ] Directory trees and folders; import/export directories; build archives
+      from folders; nested archives; archive-format conversion.
+  [ ] Entry revert-to-saved, rename each, move up/down and sort, bookmarks,
+      CRC-32, type/category filtering and configurable list columns.
+  [ ] Open entry explicitly as text or hex, open multiple entries in tabs,
+      configure external editors and safely monitor/reimport their changes.
+  [~] Base and additional resources, game launch, preferences and configurable
+      key actions exist in a WAD-focused form. Generalize without resetting
+      preferences; add archive/resource configuration and launch workflows.
+  [ ] Archive manager, undo history, console, script manager, start/help and
+      platform-applicable update workflows, with useful errors, progress and
+      cancellation for long-running work.
+
+3.2 Resource viewers and editors
+  [~] Graphics preview/conversion subset; [ ] pixel drawing, erase and color
+      translation brushes; flip, mirror, rotate, crop, offsets, batch conversion
+      and export, PNG chunk controls and optimization.
+  [~] PLAYPAL edit/import/export subset; [ ] palette transforms, multiple
+      palette management, generation, translations and colormap generation.
+  [~] Classic texture parse/compose subset; [ ] full PNAMES/TEXTUREx editing,
+      ZDoom TEXTURES editing/composition, validation and format conversion.
+  [~] Text editing subset; [ ] language-aware syntax, completion/calltips,
+      folding, navigation, richer search/replace and external compilers.
+  [ ] Audio player and conversions; ANSI/ENDOOM character-screen editor;
+      structured SWITCHES, ANIMATED, PNAMES and GENMIDI data editors.
+  [~] Raw hex subset; [ ] complete-data navigation and numeric inspectors.
+      Detect and preserve model/voxel entries; mirror reference operations such
+      as VOX-to-KVX conversion without inventing a model editor requirement.
+  [ ] Non-map Lua editor scripts and archive/entry/graphics/UI APIs.
+
+3.3 Archive-format inventory
+  The IDs below cover the reference archive registry, including its built-in
+  directory handler. All non-WAD rows are currently unimplemented here. For
+  EACH ID, build an operation matrix: detection/open, hierarchy, extraction,
+  create, edit/save, limitations, fixtures, and reference evidence. Do not infer
+  write support merely from a handler or from a create flag.
+
+  Tier   Reference IDs / examples
+  -----  ----------------------------------------------------------------------
+  Core   wad (Doom IWAD/PWAD and registered aliases) ...................... [~]
+  Next   zip (ZIP, PK3, PKE, IPK3, EPK, KPF, PK4, IWD) ................. [ ]
+         folder (directory as archive) ................................... [ ]
+         7z (7-Zip, PK7) ................................................. [ ]
+  Later  pak (Quake PAK), wad2 (Quake WAD2 / Half-Life WAD3),
+         bsp (Quake BSP as an archive; no map editor) .................... [ ]
+         grp (Build GRP), gob and lfd (Dark Forces), hog (Descent),
+         lab (Outlaws), rff (Blood) ...................................... [ ]
+         adat (Anachronox DAT), dat (Raven DAT/CD/HD), chasm_bin,
+         disk (Nerve DISK), lib (Shadowcaster), pod (Terminal Velocity),
+         res (Amulets & Armor), sin, sinr (SiN Reloaded), wolf ........... [ ]
+         wadj (Jaguar Doom WAD), tar, gzip, bz2 .......................... [ ]
+
+  The reference configuration explicitly enables New for wad, zip, 7z, grp
+  and pak; the other configured formats do not set create=true. Folder is a
+  built-in special case. This is NOT a read/write matrix: for example, the
+  reference BSP and Wolf write implementations are stubs. Verify actual
+  behavior and build options per format before deciding which controls to show.
+
+3.4 Entry-format inventory
+  Inventory every non-map ID in SLADE's dist/res/config/entry_types/ and each
+  registered image codec in src/Graphics/SImage/Formats/. Record whether the
+  reference actually detects, displays, edits, converts, and/or writes each
+  one, rather than assuming all registered IDs are writable.
+
+  [~] Common images: PNG, BMP, GIF, JPEG and Doom patch/flat/sprite subset.
+  [ ] Other standard images registered by SLADE: PCX, TGA, TIFF, ICO and WebP,
+      subject to actual available decoder support.
+  [ ] Doom-family variants: raw screens/flats, beta/alpha graphics, Jaguar and
+      PSX variants, IMGZ, planar/4-bit and the other registered Doom formats.
+  [ ] Other game graphics: Quake/Quake II, Half-Life, Build ART, Shadowcaster,
+      Amulets & Armor, Heretic II, ROTT, Wolf3D and Jedi-engine variants.
+      Include multi-image/frame selection and extraction where supported.
+  [ ] Game font graphics: Doom alpha, FON1/FON2, BMF, VGA, Wolf and Jedi
+      families, to the extent the reference displays/exports them.
+  [ ] Audio families: Doom/Mac/Jaguar/PC-speaker sounds; WAV, VOC, AU, AIFF,
+      Ogg, FLAC, MP2/MP3; MUS/MIDI and XMI/HMI/HMP/GMID/RMID; tracker,
+      OPL and game-music formats registered by the reference. Determine actual
+      playback and conversion capabilities separately for every family.
+  [ ] Text/resource definitions, palettes, colormaps, translation tables,
+      ENDOOM/ANSI, binary control tables, models and voxels. Recognition alone
+      is sufficient only where that is all the reference actually provides.
+
+Reference action JSON, entry-type configuration and implementation are jointly
+the inventory. A task is incomplete if a registered non-map action or supported
+type has not been accounted for as implemented, blocked, or intentionally
+different with a reason.
+
+--------------------------------------------------------------------------------
+4. ARCHITECTURE AND SAFETY INVARIANTS
+--------------------------------------------------------------------------------
+1. Keep ordered entries and stable entry identity, not a name-keyed dictionary.
+   WAD duplicate names, eight-byte names, markers, empty entries, raw name bytes
+   and order are significant. Folder formats have different path/case and
+   duplicate-name rules. Never silently truncate, flatten, overwrite, or choose
+   an ambiguous entry during cross-format operations.
+2. Introduce an archive/entry capability boundary incrementally around the
+   existing WAD model, not a flag day rewrite. Containers expose format,
+   hierarchy, entry identity/metadata/bytes, dirty state, capabilities, and
+   commands; format-specific constraints remain with each handler. Adapt the
+   existing map code rather than replacing its model or interaction behavior.
+3. Every supported write is transactional at the appropriate boundary. Save
+   safely to a temporary destination, validate, then replace; preserve existing
+   backup and GUI IWAD protections. Report failures and retain dirty state.
+   Directory archives need their own staged/rollback design; do not claim a
+   multi-file folder save is atomic without proving it.
+4. An unedited entry retains its payload and relevant raw name/metadata. An
+   archive save may repack physical offsets or compression; WAD whole-file
+   byte identity is NOT promised by the current serializer. Compare semantic
+   records and untouched payload bytes, and additionally compare physical bytes
+   only for formats/operations where that promise is actually made.
+5. Unknown entries, unsupported features and map lumps remain opaque and
+   intact. Reject or require explicit confirmation for a lossy operation;
+   never silently substitute a generated palette, drop unknown texture fields,
+   normalize text, or reinterpret arbitrary binary data as editable text.
+6. Nested archives have explicit ownership. Saving a child must update the
+   correct parent entry and mark the parent dirty; saving the parent persists
+   it. Handle close, discard, undo, multiple open views and parent-entry
+   replacement/deletion without writing to the wrong entry or losing edits.
+7. Clipboard and multi-entry operations must have explicit transaction and
+   undo boundaries. A cancel or failed conversion leaves original entries
+   unchanged. An external editor must not overwrite newer internal edits
+   without a conflict decision.
+8. Resource precedence, namespace interpretation, palette selection and
+   invalidation are shared by the archive UI, image/texture tools and map
+   editor. Define and test each supported port/profile's behavior, including
+   duplicate names and package paths; do not assume one lookup order works for
+   every engine. Keep existing behavior until an intentional change is tested.
+9. Treat input archives as untrusted: validate sizes and offsets, contain
+   extraction paths, handle absolute paths, '..', symlinks, case collisions,
+   compression bombs and malformed entries, and surface limits/errors.
+   User-selected files and directories must never be modified during inspection.
+10. Keep Tk work on the UI thread; use cancellable background work and bounded
+    caches for large imports, previews and conversions. Report partial failures
+    with entry names, not a success-shaped fallback.
+11. SLADE source is a behavior/format reference, not a code-copying license
+    waiver. Review GPL and all dependency/data licenses and provenance before
+    reusing code or distributing metadata. The current README already notes
+    derived game metadata and the project's unresolved license. Use synthetic
+    or explicitly redistributable fixtures; do not bundle commercial IWADs.
+
+--------------------------------------------------------------------------------
+5. ORDERED IMPLEMENTATION PHASES
+--------------------------------------------------------------------------------
+Phases are dependency-ordered, not estimates. Text work can begin after phase 1
+and run alongside phases 2-5. Audio/structured-entry work can begin once the
+shared entry and detection contracts it needs exist. Phase 8 destructive
+maintenance waits for reliable reference analysis. Phase 9 may be delivered
+format-by-format after phase 2. Phase 10 follows the APIs it exposes. Release
+hardening is continuous; phase 11 is the final cross-feature gate.
+
+PHASE 0 - INVENTORY, ORACLES AND REGRESSION BASELINE
+Dependencies: none.
+  [x] P0.1 Capture the existing focused WAD, resource, palette, image, texture,
+      detection and UI test results and environment. Record failures separately
+      from new work; do not call source-inspected behavior verified.
+  [ ] P0.2 Start a per-action and per-format coverage ledger from section 3 and
+      the reference files in section 9. Record verified read/write/create and
+      platform/dependency limits, reference evidence, target status, tests and
+      intentional differences; explicitly mark unknowns. Map-only rows point
+      to the UDB plan. Complete verification incrementally by phases 9 and 11.
+  [ ] P0.3 Create small synthetic fixtures for duplicates, raw names, markers,
+      binary control lumps, PNG offsets/chunks, text encodings, texture fields,
+      nested archives and malformed inputs. Record fixture provenance.
+  [ ] P0.4 Establish a reproducible side-by-side SLADE comparison procedure:
+      reference revision/build options, input, actions, expected visible result,
+      output data and any dependency. Keep optional locally owned game data out
+      of shared fixtures and never modify original test WADs.
+  [ ] P0.5 Audit existing derived metadata and proposed dependencies before
+      distribution; document permitted reuse and remaining license decisions.
+  Done when: baseline results and coverage ledger are recorded, and fixtures can
+  reproduce the early risks in section 2 without copyrighted game assets.
+
+PHASE 1 - RELIABLE WAD ENTRY WORKFLOWS
+Dependencies: phase 0.
+  [x] P1.1 Fix binary SWITCHES/ANIMATED detection using validated content and
+      names; distinguish legitimate text definitions. Route uncertain data to
+      a safe view, and test malformed and ambiguous inputs.
+  [x] P1.2 Separate raw export from conversion. Raw JPEG/GIF/BMP/PNG exports
+      retain bytes and a matching extension; explicit PNG export really encodes
+      PNG. Handle duplicate names and report per-entry failures.
+  [x] P1.3 Fail closed on invalid palettes and unrepresentable text edits;
+      preserve untouched entry bytes, encoding/BOM and line-ending behavior.
+      Warn before any necessary lossy conversion; cover save/revert/close.
+  [x] P1.4 Add missing useful WAD operations: move up/down, safe sorting,
+      rename each, revert selected entries, checksums, bookmarks, explicit
+      view-as-text/hex and opening multiple selected entries in separate tabs.
+      Protect map groups and marker boundaries from accidental fragmentation.
+  [x] P1.5 Extend the hex viewer to the entire entry with navigation/jump to
+      offset, hex/decimal/ASCII representations and signed/unsigned,
+      endian-aware integer/float inspection. Keep it read-only for reference
+      parity; any later editable hex mode is a separate deliberate enhancement.
+  [~] P1.6 Add external-editor configuration and entry-specific temporary
+      exports, file watching, conflict handling and reimport through undo.
+      Preserve graphic offsets and palette where a reversible path exists;
+      report when an external format cannot be converted back losslessly.
+  [x] P1.7 Add Save All/Close All with per-document prompts, and expose undo
+      history and progress/errors as needed. Retain the existing keybinding
+      system, tab lifecycle, clipboard, backups and GUI IWAD protection. Audit
+      CLI behavior separately before changing it.
+  Done when: each section 2 risk addressed here has a regression test; raw
+  exports match their signatures, failed operations leave source bytes intact,
+  and edit/undo/redo/save/reopen and external-edit conflict flows pass.
+
+PHASE 2 - ARCHIVE ABSTRACTION, ZIP/PK3 AND DIRECTORIES
+Dependencies: phase 1.
+  [ ] P2.1 Define and test a minimal archive/entry interface plus WAD adapter.
+      Preserve WAD API behavior used by map tabs, CLI, resource lookup and
+      tests. Add capability checks rather than pretending every format is
+      writable, hierarchical, or supports duplicate names.
+  [ ] P2.2 Implement ZIP/PK3 open, create, save/save-as, path tree, entry
+      metadata, import/export, move/rename/delete, clipboard and undo. Preserve
+      unmodified entries and relevant supported ZIP metadata; handle compressed
+      data, empty folders, duplicate/path collisions and unsupported methods.
+  [ ] P2.3 Implement directory-as-archive, recursive import/export and archive
+      building with staging, path validation, conflict reporting and safeguards
+      against external changes. Never overwrite unrelated filesystem contents.
+  [ ] P2.4 Open an archive entry as a nested archive, including a WAD in PK3.
+      Define and test child-save-to-parent, parent-save-to-disk, dirty prompts,
+      undo, deletion/rename conflicts and nested failure recovery.
+  [ ] P2.5 Support cross-format copy/paste and explicit archive conversion.
+      Preview name/path/namespace conflicts and loss, including WAD's 8-byte
+      limit and duplicate ordering; never truncate or overwrite silently.
+  [ ] P2.6 Generalize open/recent dialogs, list/tree navigation, game launch
+      and CLI only where the new format is actually supported. Preserve user
+      settings and command-line compatibility; document any intentional change.
+  Done when: WAD regressions pass; a synthetic PK3 with folders, unknown data
+  and an embedded WAD survives edit/save/reopen; nested undo/dirty behavior and
+  path traversal/collision/error tests pass; the GUI remains usable throughout.
+
+PHASE 3 - TYPE DETECTION AND SHARED RESOURCE RESOLUTION
+Dependencies: phase 2 for package support; WAD-only improvements may start early.
+  [ ] P3.1 Replace ad-hoc assumptions with a testable registry of entry types,
+      match priorities and format capabilities. Use signatures, container,
+      namespace, path, size and conservative confidence; allow an explicit
+      view override without silently changing underlying bytes.
+  [ ] P3.2 Resolve base IWAD, ordered resource WADs, open archive, ZIP paths
+      and nested resources using a documented precedence model. Cover WAD
+      markers and package directories for sprites, flats, patches, graphics,
+      textures, sounds and scripts. Compare to SLADE and target port behavior.
+  [ ] P3.3 Resolve palettes, colormaps and image sources consistently across
+      browsers, viewers, texture editors and map consumers. Surface missing or
+      invalid resources and identify the source/override, not just a fallback.
+  [ ] P3.4 Invalidate dependent caches on edit, rename, delete, undo/redo,
+      archive close, resource reload and preference changes; avoid stale
+      thumbnails or decoded data after a child archive changes.
+  [ ] P3.5 Add list filtering by name/type/category, display options and
+      selected-entry previews for every supported viewer. Keep unknown data
+      inspectable and avoid decoding on the Tk event loop.
+  Done when: a conflicting IWAD + PWAD + PK3 fixture resolves to documented
+  expected sources across every consumer before and after edit/undo/reload,
+  and incorrect or ambiguous inputs remain safely accessible as raw data.
+
+PHASE 4 - GRAPHICS, PALETTES AND CONVERSION
+Dependencies: phases 1 and 3.
+  [ ] P4.1 Generalize image models/codecs for indexed and truecolor pixels,
+      palettes, alpha/masks, offsets and multi-image resources. Inventory actual
+      reference input/output operations before exposing each format.
+  [ ] P4.2 Implement interactive draw/erase/translation brushes, color picking,
+      mirror, flip, rotate and crop with offset-aware previews, save/revert,
+      dirty state and undo. Include sprite/HUD/tiled/aspect-correct views.
+  [ ] P4.3 Add single and batch conversion with an actual output preview,
+      palette choice, color matching/dither, transparency options, offset
+      presets/edits and explicit loss warnings. Export individual frames where
+      supported; keep raw export separate.
+  [ ] P4.4 Support PNG grAb offsets, alpha/transparency chunks and reference
+      PNG operations including optional optimization. Preserve unrelated
+      chunks where possible; warn or block when a rewrite would discard data.
+  [ ] P4.5 Expand palette editing: selection/ranges, gradient, tint, colorize,
+      invert/tweak, import/export, reorder/duplicate/remove palettes, test and
+      custom palettes, reports, generated palettes and COLORMAPs.
+  [ ] P4.6 Add translation/remap tools, including preview and applying them to
+      selected graphics; invalidate resource previews after changes.
+  Done when: pixel, alpha, signed-offset, palette-index and chunk fixtures
+  round-trip as specified; transforms/undo are deterministic; conversions
+  match their chosen lossy options; batch cancel/failure preserves originals.
+
+PHASE 5 - CLASSIC AND ZDOOM TEXTURE EDITING
+Dependencies: phases 0-1 for P5.1; phases 3 and 4's image/palette foundation
+for P5.2-P5.6. The lossless classic codec work may start early in isolation.
+  [ ] P5.1 Make classic TEXTUREx/PNAMES parsing and writing preserve all
+      supported fields, unknown/reserved bytes and ordering. Address the
+      discarded fields identified in section 2 before exposing writes; cover
+      Doom and reference-supported variants such as Strife separately.
+  [ ] P5.2 Build a visual texture editor: create/delete/rename/reorder/sort/
+      copy/paste textures; edit dimensions and properties; add/replace/remove/
+      duplicate/order/position patches with preview and property controls.
+  [ ] P5.3 Edit PNAMES safely, import patches and create textures from entries
+      or files. Keep patch indices and all affected TEXTURE1/2 definitions
+      consistent as one undoable archive transaction. Diagnose missing patches,
+      duplicate names and invalid indices.
+  [ ] P5.4 Parse, display, compose, edit and write SLADE-supported ZDoom
+      TEXTURES definitions: texture/flat/sprite kinds, scale, offsets, flags,
+      patch order/placement, flips, rotation, alpha, style and translations/
+      blends as applicable. Preserve comments and unsupported directives or
+      refuse unsafe edits; plain text editing remains available.
+  [ ] P5.5 Support reference TEXTUREx-to-TEXTURES conversion, texture-to-image
+      export, texture/patch duplicate and override checks, and safe copying
+      between archives. Explain format losses and resolve missing dependencies.
+  [ ] P5.6 Share texture resolution/composition and invalidation with map
+      consumers without changing UDB map-editing semantics.
+  Done when: a multi-patch fixture edits PNAMES and both texture lists as one
+  undo unit; untouched fields survive; classic and extended previews match
+  reference fixtures; unsupported syntax cannot be silently destroyed.
+
+PHASE 6 - TEXT EDITOR AND RESOURCE COMPILERS
+Dependencies: phase 1; package paths/include resolution also use phases 2-3.
+  [ ] P6.1 Add language selection/detection and syntax highlighting for the
+      reference's non-map resource languages, including ACS, DECORATE, ZScript,
+      DEHACKED/DECOHack, MAPINFO-family and the remaining language registry.
+  [ ] P6.2 Add configurable indentation, word wrap/themes, Find+Replace,
+      case/whole-word options, navigation/jump to line or symbol, code folding,
+      completion and calltips. Keep the existing text editor usable while
+      language support is incrementally added.
+  [ ] P6.3 Integrate configured external ACC and DECOHack tools, including
+      Hexen-compatible ACS output where applicable, include paths, diagnostics,
+      output entry selection, failure handling and undo. Do not bundle or run
+      an executable without user configuration.
+  [ ] P6.4 Coordinate compilation of map-owned scripts with the UDB plan; do
+      not create a competing map script editor or silently replace map lumps.
+  Done when: text round-trip tests cover UTF-8 BOM, non-UTF-8 data, line endings
+  and unencodable edits; search/replace and navigation are tested; fake compiler
+  success/failure tests prove output is committed only on success.
+
+PHASE 7 - AUDIO AND SPECIALIZED NON-MAP ENTRIES
+Dependencies: phases 1 and 3; graphics/palette foundation for ANSI as needed.
+  [ ] P7.1 Add audio preview with play/pause/stop, seek, volume, duration and
+      subsong controls where the backend supports them. Detect missing codecs,
+      soundfonts or audio devices explicitly; do not alter entries on playback.
+  [ ] P7.2 Implement Doom sound <-> WAV and MUS -> MIDI, then other conversions
+      actually exposed by the reference. Validate rates, sample widths,
+      channels, metadata and malformed input; conversions are explicit and
+      undoable. Expand playback by the registered audio families in section 3.
+  [ ] P7.3 Add ENDOOM/ANSI screen preview and editing of characters,
+      foreground/background colors and relevant text/paint tools, preserving
+      screen attributes and bytes outside the edited area.
+  [ ] P7.4 Add structured non-map tables for SWITCHES, ANIMATED, PNAMES and
+      GENMIDI: row/cell edit, add/delete/copy/paste/reorder, validation and
+      save/undo, plus appropriate new-entry templates. Implement SWITCHES/
+      ANIMATED <-> SWANTBLS and conversion to ANIMDEFS only where the reference
+      supports each direction.
+  [ ] P7.5 Recognize model/voxel and other reference data types; implement
+      VOX-to-KVX and other actual non-map reference operations. Unsupported
+      types stay raw and lossless, with an explicit reason.
+  Done when: known audio samples and MIDI events match expected conversions;
+  ANSI edits preserve untouched cells/attributes; binary tables round-trip
+  their terminators and records; missing backends and failures are visible.
+
+PHASE 8 - ARCHIVE MAINTENANCE AND BULK OPERATIONS
+Dependencies: phases 3-7 as needed; map-reference reading supplied by UDB work.
+  [ ] P8.1 Report duplicate entry names/content, checksums, invalid texture
+      references, duplicate texture/patch names and overrides relative to base
+      resources. Show archive, path, index and reason for every finding.
+  [ ] P8.2 Implement reference-equivalent removal of exact IWAD duplicates and
+      safe cleanup of unused patches, textures, flats and ZDoom resources.
+      Preview proposed changes, honor resource precedence and dependencies, and
+      require confirmation. Do not mutate base resources or map contents.
+  [ ] P8.3 Use UDB-owned map readers for read-only reference discovery. If a
+      map format, script, dynamic name, external resource or unknown construct
+      prevents proving an entry unused, exclude it from automatic deletion and
+      explain why. Do not equate 'not found' with 'safe to delete'.
+  [ ] P8.4 Add reference texture cleanup/conversion operations, batch graphic
+      offsets/remaps and other non-map actions from the coverage ledger. Batch
+      edits must be previewable, cancellable and undoable as a coherent unit.
+  [ ] P8.5 Route SLADE's 'Replace in Maps' and all map-mutating maintenance to
+      the UDB plan rather than implementing a second map transformation path.
+  Done when: a fixture with used, unused, inherited, duplicated and uncertain
+  resources produces an exact, reviewable report; confirmed cleanup changes
+  only approved entries and is fully reversible; no map bytes change.
+
+PHASE 9 - LONG-TAIL ARCHIVES AND RESOURCE FORMATS
+Dependencies: phase 2 for archive increments; relevant phase 3-7 work for
+previews, conversions and closing the complete entry-type ledger.
+  [ ] P9.1 Implement and verify 7z/PK7, then PAK, WAD2/WAD3, GRP and the other
+      archive IDs in section 3, in fixture-driven batches. Include folder,
+      compression and nested-entry semantics appropriate to each handler.
+  [ ] P9.2 Complete Doom-family and non-Doom image/font formats and audio
+      families from section 3, preserving each format's actual reference
+      read/write/convert limits, palette rules, frames and offsets.
+  [ ] P9.3 Exercise same-extension format detection, including Doom WAD versus
+      Jaguar and WAD2/3 variants, and game archives that require related files.
+      Reject unsupported writes rather than advertising a broken save.
+  [ ] P9.4 Complete a row in the capability ledger for EVERY registered
+      in-scope archive and entry type, including actual reference behavior,
+      fixtures, target result and any documented platform/dependency limit.
+  Done when: every in-scope registry row has an evidence-backed outcome and all
+  actually supported operations have passing fixtures; read-only reference
+  formats remain clearly read-only unless a separately tested enhancement is
+  deliberately offered.
+
+PHASE 10 - NON-MAP AUTOMATION AND APPLICATION INTEGRATION
+Dependencies: phase 1 plus the specific archive/resource APIs being exposed.
+  [ ] P10.1 Inventory SLADE Lua script-manager workflows and the non-map
+      archive, entry, graphics, texture, general and UI APIs. Define the
+      compatibility target from real reference scripts, not just API names.
+  [ ] P10.2 Add script create/edit/save/rename/delete/run, archive- and
+      entry-context invocation, console output and actionable script errors.
+      Provide Lua/API compatibility for supported non-map scripts; a Python
+      plugin API alone is not equivalent to executing SLADE Lua scripts.
+  [ ] P10.3 Explicitly gate script execution, external processes and file
+      access; document trust boundaries, dependency availability, undo and
+      failure semantics. Never run scripts merely by opening an archive.
+  [ ] P10.4 Finish non-map shell workflows: archive manager, undo history,
+      configurable lists/toolbars, external-editor associations, run/quick-run
+      profiles, start/help and platform-applicable update workflows, and
+      relevant preferences. Add optional shortcut presets without overwriting
+      existing customized bindings or map-editor defaults.
+  [ ] P10.5 Keep map-specific Lua APIs, map scripts and map-editor actions under
+      the UDB plan; report them as intentionally outside this parity target.
+  Done when: representative reference non-map scripts run against synthetic
+  archives with expected output/edits, errors do not claim success, permission
+  and undo behavior is documented, and existing shortcuts/preferences survive.
+
+PHASE 11 - PARITY GATE, PERFORMANCE AND RELEASE
+Dependencies: all phases whose scope is claimed in a release.
+  [ ] P11.1 Run the format/action ledger against this reference revision,
+      including read-only and dependency-gated paths. No unaccounted non-map
+      action, type or archive ID may be hidden behind a broad 'supported' label.
+  [ ] P11.2 Run automated unit, integration and UI tests plus a recorded manual
+      side-by-side session for each claimed workflow. Test saved files in SLADE
+      and, where applicable, the target source port or another independent
+      reader; test files authored by that reader in fcDoomWadTools.
+  [ ] P11.3 Benchmark documented synthetic small and 10,000-entry archives on
+      a recorded machine. Set explicit time/memory budgets before declaring
+      performance complete; verify Tk continues processing events and that
+      cancellation and partial failures do not corrupt the archive.
+  [ ] P11.4 Update installation instructions, optional dependency/tool setup,
+      supported-operation tables, safety and backup behavior, keyboard help,
+      licensing/notices and known limitations. Test a clean Linux install.
+  [ ] P11.5 Synchronize implementation-plan.txt, this plan and UDB notes; log
+      test results, reference differences and outstanding blockers.
+  Done when: all operations claimed for the release meet the shared gates below;
+  broader parity is not claimed while any in-scope ledger row remains open.
+
+--------------------------------------------------------------------------------
+6. TEST AND ACCEPTANCE MATRIX
+--------------------------------------------------------------------------------
+Required for each new format or operation, at its actual supported capability:
+  - Detection: valid, ambiguous, truncated, corrupt and wrong-extension input;
+    no confident editable classification from a name alone when unsafe.
+  - Losslessness: compare ordered entry identities, raw names, payloads and
+    applicable metadata before/after an unrelated edit and save/reopen.
+    Include duplicate names, zero-byte markers, unknown entries and map lumps.
+  - Mutation: create/import/change/rename/move/delete as applicable; undo,
+    redo, save point, close/cancel and save/reopen; multi-selection and
+    cross-archive copies must not change unselected or source entries.
+  - Failure: denied writes, interrupted/cancelled work, invalid resources,
+    stale child/external edits and failed tools leave originals recoverable,
+    dirty state accurate and a specific error visible.
+  - Containers: nested WAD in PK3, conflicting paths/case/duplicates, unsafe
+    extraction paths, unsupported compression and reasonable size limits.
+  - Graphics: exact indexed pixels/masks, palette, offsets, PNG chunks and
+    frames; for lossy conversions compare the selected output semantics and
+    warnings rather than demanding impossible original-color equality.
+  - Text and structured data: encoding/BOM/newline policy, unknown tokens,
+    numeric bounds, reserved fields, table order and binary terminators.
+  - Resource behavior: explicit precedence and invalidation across archive,
+    preview, texture browser and map consumers; test both change and undo.
+  - Audio: known PCM/sample-rate/duration and MIDI-event fixtures, missing
+    backend behavior, plus a manual audible playback check where supported.
+  - Interoperability: open each claimed output in SLADE/independent readers,
+    and read their output here. Record reference build and any known difference.
+
+Run the smallest existing relevant pytest selection while developing. Existing
+starting points in tests/ include test_wad_io.py, test_detect.py,
+test_palette.py, test_patch.py, test_flat.py, test_imageio.py, test_texturex.py,
+test_resources.py and test_ui_smoke.py. Add focused tests for new modules.
+UI tests need a display; README.md documents xvfb-run for headless systems.
+Run the broader suite before declaring a milestone complete, and retain the
+UDB map tests whenever shared archive/resource code changes.
+
+--------------------------------------------------------------------------------
+7. RELEASE MILESTONES AND INITIAL EXECUTION ORDER
+--------------------------------------------------------------------------------
+  M1 - Reliable WAD workflows: phases 0-1. Existing project behavior remains
+       available; no claim of complete SLADE parity.
+  M2 - Modern Doom packages: phases 2-3 plus relevant phase 11 checks.
+       PK3, nested WADs and shared resources work end-to-end.
+  M3 - Resource authoring: phases 4-7, delivered independently where their
+       dependencies permit. Graphics, textures, text, audio and binary tables
+       have their own acceptance evidence.
+  M4 - Power workflows: phase 8 and supported non-map automation from phase 10.
+  M5 - Full non-map snapshot parity: remaining phase 9/10 rows and phase 11.
+       All reference capabilities are implemented or have an explicit,
+       evidence-backed intentional difference approved for the release.
+
+First implementation batch:
+  1. Run and record focused baseline tests; add regression fixtures for the
+     five source-observed risks in section 2.
+  2. Fix binary control-lump detection and raw-image export naming, then protect
+     invalid palette and text saves. Verify exact source bytes on failure.
+  3. Make the classic texture model preserve fields before implementing the
+     visual editor. Keep the existing resource preview and UDB tests green.
+  4. Establish the per-format capability ledger with unknowns marked, and
+     design the minimal WAD adapter/PK3 model using existing tests as
+     compatibility contracts. Complete the ledger incrementally.
+Do not begin bulk cleanup or write support for a format until its preservation
+and reference-coverage requirements are satisfied.
+
+--------------------------------------------------------------------------------
+8. OPEN DESIGN QUESTIONS AND RISKS
+--------------------------------------------------------------------------------
+  - Format-specific editing: establish real SLADE read/write behavior and safe
+    fixture availability, especially for less common or multi-file formats.
+  - Cross-format names: define explicit resolution UI for long paths, WAD
+    truncation, duplicate names, case sensitivity and unsupported metadata.
+  - Directory saves: choose a recoverable staged strategy and external-change
+    conflict policy; multi-file replacement is not inherently atomic.
+  - Resource precedence: compare SLADE and relevant engine profiles; preserve
+    current behavior until a versioned, tested change is agreed.
+  - TEXTURES: choose a lossless parser/edit strategy for unknown extensions;
+    do not serialize only the subset understood by the preview.
+  - Cleanup: static analysis cannot prove dynamically named resources unused.
+    Conservative exclusion and clear uncertainty are mandatory.
+  - Audio, 7z, compilers and Lua: choose maintained backends after checking
+    portability, licenses, packaging and actual reference capabilities.
+  - Script trust/compatibility: decide how much filesystem/process access to
+    permit without silently claiming full SLADE script compatibility.
+  - Project distribution: the project license and provenance of existing
+    derived metadata need review; no commercial game data is to be bundled.
+  - Priorities and release cutoffs can change, but long-tail non-map features
+    are not removed from the parity goal without an explicit scope decision.
+
+--------------------------------------------------------------------------------
+9. SOURCE INDEX
+--------------------------------------------------------------------------------
+Paths under SLADE are relative to /mnt/userdata/Repos/SLADE/:
+  README.md                              overview of reference capabilities
+  dist/res/actions/                      archive, gfx, palette, texture, text,
+                                         data, script and application actions
+  dist/res/config/archive_formats.json  registered archive names/create flags
+  dist/res/config/entry_types/           entry-type and viewer registrations
+  dist/res/config/languages/             language definitions
+  dist/res/scripts/                      general/archive/entry script examples
+  src/Archive/ArchiveFormat.cpp          complete format registry + folder
+  src/Archive/ArchiveFormatHandler.h     archive capability boundary
+  src/Archive/Formats/                   actual format readers/writers
+  src/Archive/EntryType/                 type detection implementation
+  src/MainEditor/UI/ArchivePanel.cpp     archive and entry workflows
+  src/MainEditor/UI/EntryPanel/          text, gfx, audio, palette, ANSI,
+                                         data and hex entry panels
+  src/MainEditor/ArchiveOperations.*     archive maintenance
+  src/MainEditor/EntryOperations.*       conversions and entry operations
+  src/MainEditor/Conversions.*           audio/voxel conversion helpers
+  src/MainEditor/ExternalEditManager.cpp external editor round-trip
+  src/Graphics/SImage/Formats/           image codecs and capabilities
+  src/Graphics/Palette/                  palettes
+  src/Graphics/CTexture/                 classic and extended texture models
+  src/TextureEditor/                     texture editor and patch table
+  src/TextEditor/                        language-aware editor
+  src/Audio/                             audio backends
+  src/Scripting/                         Lua execution, manager and exported APIs
+  src/UI/Controls/HexEditorPanel.cpp     read-only hex inspector behavior
+
+Paths under this project are relative to /mnt/userdata/Repos/fcDoomWadTools/:
+  README.md, implementation-plan.txt, udb-parity-plan.txt
+  fcdoomwad/core/wad.py                  ordered WAD model and atomic save
+  fcdoomwad/core/detect.py               current entry detection
+  fcdoomwad/core/lump_types.py           type-to-viewer routing
+  fcdoomwad/core/namespaces.py           WAD namespace detection
+  fcdoomwad/core/palette.py              PLAYPAL/COLORMAP support
+  fcdoomwad/core/gfx/                    patch, flat, image and texture codecs
+  fcdoomwad/resources.py                 WAD resource lookup and caches
+  fcdoomwad/undo.py                      command journal and save points
+  fcdoomwad/ui/app.py                    tabs and viewer routing
+  fcdoomwad/ui/wad_tab.py                WAD entry operations
+  fcdoomwad/ui/viewers.py                 image, text, palette and hex viewers
+  fcdoomwad/ui/browser_tab.py            existing resource browser
+  fcdoomwad/ui/dialogs/gfx_import.py      current image conversion dialog
+  fcdoomwad/launch.py                    game launch
+  fcdoomwad/prefs.py                     preferences
+  fcdoomwadtool.py                       current WAD command-line companion
+  tests/ and tests/tools/make_fixture_wad.py
+
+--------------------------------------------------------------------------------
+10. PROGRESS LOG
+--------------------------------------------------------------------------------
+2026-12-16  Plan created from local SLADE source/action/format inspection and
+            current project source/test inventory. Snapshot and open risks
+            recorded. No implementation or code test run is claimed.
+2026-12-16  First parity implementation pass: P0.1 focused baseline completed
+            under Python 3.14.4/Tk 8.6 with detect, WAD IO, palette, patch,
+            flat, image, texture, resource, lump-preview and UI-smoke tests.
+            P1.1 now validates Boom binary ANIMATED and SWITCHES structures,
+            preserves legitimate text definitions, and routes malformed or
+            ambiguous control lumps to the hex viewer. Added synthetic binary,
+            text and ambiguous regression cases in tests/test_detect.py.
+            The focused parity suite passes after the change.
+2026-12-16  Continued the reliable-WAD pass: P1.2 now separates raw export from
+            PNG conversion, uses actual PNG/JPEG/GIF/BMP signatures for raw
+            filenames, sanitizes export stems and reports each failed entry.
+            P1.3 now uses strict text encoding, preserves UTF-8 BOM and detected
+            CRLF/CR/LF behavior, warns before mixed-newline normalization, and
+            rejects unrepresentable edits without replacing original bytes.
+            Invalid PLAYPAL data no longer creates a fallback palette that could
+            be saved over the source. Targeted P1.2/P1.3 regressions pass.
+2026-12-16  Continued P1.4/P1.5: added move-up/down, map-safe sorting, selected-entry
+            revert to saved bytes/name, MD5/SHA-256 details, persistent lump
+            bookmarks, forced text/hex view and multi-entry tab opening. The hex
+            viewer now pages through the complete entry, jumps to decimal/hex
+            offsets and shows signed/unsigned, endian-aware integer/float
+            inspection. Core and Tk UI regressions pass.
+2026-12-16  Started P1.6 external editing: Preferences now configures an external
+            editor command with {file}, text viewers create entry-specific temp
+            .txt exports, watch changes, detect internal/external conflicts and
+            reimport exact bytes through the existing undo command journal.
+            Unit and Tk round-trip/undo regressions pass. Graphic/palette
+            reversible round-trips and conflict warnings remain for P1.6 follow-up.
+2026-12-16  Completed P1.7 application lifecycle work: File menu now offers Save All
+            and Close All, app close routes through the same close prompts, and
+            Edit menu exposes the active WAD undo journal. Save All deduplicates
+            WAD tabs and reports partial failures/cancellations. Tk regression
+            coverage passes for save-all, close-all and undo-history display.
+
+================================================================================
+END OF PLAN
+================================================================================

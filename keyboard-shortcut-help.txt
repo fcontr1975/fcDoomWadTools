@@ -1,0 +1,426 @@
+================================================================================
+FCDOOMWADTOOLS - KEYBOARD SHORTCUT HELP
+================================================================================
+Last updated: 2026-12-16
+
+Status legend
+  [OK]     Implemented and bound in the current build.
+  [PLAN]   Planned, mentioned by a plan, or present in UDB but not bound in
+           this build yet.
+  [MENU]   Implemented, but only reachable from a menu (no default key).
+  [UDMF]   Planned UDB action that is only meaningful for UDMF/Hexen maps.
+  [N/A]    Not applicable to Doom binary maps.
+Notes
+  - Every listed keyboard action and menu command can be rebound in File >
+    Preferences > Keyboard Shortcuts. Reset to Defaults restores UDB bindings;
+    this workspace's saved profile changes 3D movement to WASD and capture to
+    Escape.
+  - "Wheel" means the mouse wheel. Wheel and modifier+mouse rows (for example
+    Space+drag or Ctrl+RMB on a vertex) are included because their keyboard
+    modifier is part of the shortcut; plain mouse gestures are documented in
+    README.md.
+  - The 2D map canvas and 3D visual canvas handle context-specific actions;
+    global shortcuts route through the active context.
+  - Text and entry fields keep normal Tk editing keys. Ctrl+A/C/X/V, Delete
+    and Ctrl+Z/Y act on the focused text field instead of the document.
+  - Sources: current code, README.md, implementation-plan.txt and
+    udb-parity-plan.txt. [PLAN] rows are documented intent, not working keys.
+
+================================================================================
+GLOBAL / APPLICATION
+================================================================================
+  [OK]   Ctrl+N              New empty WAD.
+  [OK]   Ctrl+O              Open a WAD file.
+  [OK]   Ctrl+S              Save the active tab (WAD, map-into-WAD, text lump).
+  [OK]   Ctrl+Shift+S        Save active WAD/map with a new name.
+  [OK]   Ctrl+W              Close the active tab; closing a WAD closes its
+                             child map/3D tabs too.
+  [OK]   Ctrl+Q              Quit the editor.
+  [OK]   Ctrl+,              Open File > Preferences.
+  [OK]   Ctrl+Z              Undo in the focused context (map, WAD, text).
+  [OK]   Ctrl+Y              Redo in the focused context.
+  [OK]   Ctrl+Shift+Z        Redo alias.
+  [OK]   Ctrl+C              Copy the focused context (text, lumps, geometry).
+  [OK]   Ctrl+X              Cut the focused context.
+  [OK]   Ctrl+V              Paste the focused context.
+  [OK]   Delete              Delete the focused selection.
+  [OK]   F2                  Rename the selected WAD lump.
+  [OK]   Ctrl+A              Select all in the focused context (text, lumps,
+                             or 2D active mode).
+  [OK]   Ctrl+F              Focus the WAD lump filter, or open Find in a text
+                             viewer/editor tab.
+  [OK]   [                   Increase map grid size (map canvas focused).
+  [OK]   ]                   Decrease map grid size (map canvas focused).
+  [OK]   Ctrl+Tab            Next notebook tab (provided by Tk's notebook
+                             class binding; works while the notebook has focus).
+  [OK]   Ctrl+Shift+Tab      Previous notebook tab (Tk notebook binding).
+  [PLAN] Ctrl+=              Zoom in the active view.
+  [PLAN] Ctrl+-              Zoom out the active view.
+  [PLAN] Ctrl+0              Fit/reset the active view.
+
+================================================================================
+WAD / LUMP LIST
+================================================================================
+  [OK]   Ctrl+F              Focus the lump filter field.
+  [OK]   Typing in filter    Filter lumps by name/type as you type.
+  [OK]   Escape              Clear the filter while the filter field is focused.
+  [OK]   Ctrl+A              Select all visible lumps.
+  [OK]   Ctrl+C              Copy selected lumps.
+  [OK]   Ctrl+X              Cut selected lumps.
+  [OK]   Ctrl+V              Paste lumps into the active WAD.
+  [OK]   Delete              Delete selected lumps.
+  [OK]   F2                  Rename the selected lump.
+  [OK]   Ctrl+S / Ctrl+W     Save / close the WAD tab (global actions).
+
+================================================================================
+TEXT LUMP VIEWER / EDITOR
+================================================================================
+  [OK]   Ctrl+F              Open/lift the Find window.
+  [OK]   Return              In the Find window: find the next match.
+  [OK]   Ctrl+A              Select all text (native Tk text field binding).
+  [OK]   Ctrl+C / Ctrl+X / Ctrl+V   Native text copy/cut/paste.
+  [OK]   Delete              Native text delete/backspace.
+  [OK]   Ctrl+Z / Ctrl+Y     Text undo/redo.
+  [OK]   Ctrl+S              Save the text lump back into the WAD.
+  [OK]   Ctrl+W              Close the text tab (global action).
+
+================================================================================
+DIALOGS AND PROPERTY FIELDS
+================================================================================
+  [OK]   Return              Commit the focused property field. In many
+                             dialogs, Return also accepts/closes the dialog.
+  [OK]   Escape              Close/cancel dialogs that define a cancel binding
+                             (map property dialogs, choosers, Preferences,
+                             import dialogs, Find & Replace, map analysis).
+  [OK]   Tab / Shift+Tab     Move focus between fields and controls.
+  [OK]   Standard text keys   Ctrl+A/C/X/V/Z/Y, Delete, Home/End and arrow
+                             navigation remain native in text and entry fields.
+
+================================================================================
+2D MAP EDITOR - MODES, TOOLS AND VIEW
+================================================================================
+  [OK]   V                   Vertices mode.
+  [OK]   L                   Linedefs mode.
+  [OK]   S                   Sectors mode.
+  [OK]   T                   Things mode.
+  [OK]   W                   Open the 3D visual view for this map.
+  [OK]   Shift+W             Open 3D with 2D/3D selection synchronization.
+  [OK]   M                   With 3+ linedefs selected in Linedefs mode:
+                             make a sector from the closed selection. Otherwise
+                             toggle Make Sector mode (click inside).
+  [OK]   E                   Begin Edit Selection; while active, accept it.
+  [OK]   Esc                 Cancel Edit Selection, a drag, drawing, or Make
+                             Sector mode.
+  [OK]   Return              Accept Edit Selection or finish the current draw.
+  [OK]   Home                Fit the whole map in the view.
+  [OK]   Left/Right/Up/Down  Scroll the view by 100 screen pixels; while Edit
+                             Selection is active, move the selection by one grid
+                             step instead.
+  [OK]   [                   Increase grid size and disable dynamic grid sizing.
+  [OK]   ]                   Decrease grid size and disable dynamic grid sizing.
+  [OK]   Alt+G               Toggle grid display.
+  [OK]   Ctrl+Alt+G          Toggle automatic/dynamic grid sizing.
+  [OK]   H                   Toggle hover highlight display.
+  [OK]   B                   Toggle full brightness in the 2D view.
+  [OK]   C                   Clear the selection.
+  [OK]   Ctrl+Shift+G        Go To Coordinates dialog.
+  [OK]   Space + mouse drag  Pan the view (Space is the pan modifier).
+  [OK]   Ctrl+Z / Ctrl+Y     Undo/redo map edits.
+  [OK]   F3                  Find & Replace dialog.
+  [OK]   F4                  Map Analysis dialog.
+  [OK]   F9                  Run the current .WAD through the configured game
+                             executable.
+  [OK]   Ctrl+F9             Test From Position: build a temporary WAD with the
+                             player start moved to the cursor and launch it.
+
+================================================================================
+2D MAP EDITOR - SELECTION AND CLIPBOARD
+================================================================================
+  [OK]   Ctrl+A              Select all elements of the active mode.
+  [OK]   Ctrl+C              Copy selected geometry.
+  [OK]   Ctrl+X              Cut selected geometry.
+  [OK]   Ctrl+V              Paste geometry at the cursor and enter Edit
+                             Selection. Enter records one "Paste geometry"
+                             undo; Esc cancels the paste without an undo.
+  [OK]   Ctrl+Shift+C        Copy properties of the selected elements.
+  [OK]   Ctrl+Alt+V          Paste properties onto the selection.
+  [OK]   Ctrl+Shift+V        Paste properties onto the selection (same as
+                             Ctrl+Alt+V in this build).
+  [OK]   Shift+1             Linedefs mode: keep only single-sided lines.
+  [OK]   Shift+2             Linedefs mode: keep only double-sided lines.
+  [OK]   1 through 0         Select selection group 1-10.
+  [OK]   Ctrl+1 through 0    Assign the selection to group 1-10.
+  [OK]   Ctrl+Shift+1..0     Clear selection group 1-10.
+  [PLAN] 1/2/3/4             Original plan used these for vertices/lines/
+                             sectors/things; superseded by V/L/S/T because
+                             1-0 now select groups.
+
+================================================================================
+2D MAP EDITOR - GEOMETRY AND OBJECT EDITS
+================================================================================
+  [OK]   Delete              Delete selected/highlighted elements of the active
+                             mode. Sector deletion also deletes contained things
+                             when Synchronized Things Editing is on.
+  [OK]   Backspace           Dissolve selected elements; while drawing, remove
+                             the last draw point.
+  [OK]   Ctrl+Backspace      While drawing, remove the first draw point;
+                             outside drawing, dissolve the selection.
+  [OK]   Insert              Things mode: insert a thing and open its property
+                             dialog when Edit New Thing is on. Other modes:
+                             start Draw Lines at the cursor.
+  [OK]   F                   Linedefs mode: flip selected linedefs.
+  [OK]   Shift+F             Linedefs mode: flip sidedefs of double-sided lines.
+  [OK]   F                   Sectors mode: flip boundary linedefs toward the
+                             selected sectors.
+  [OK]   J                   Join selected sectors, keeping dividing lines.
+  [OK]   Shift+J             Merge selected sectors, deleting shared lines.
+  [OK]   G                   Sectors mode: brightness gradient across selected
+                             sectors, in selection order (at least 3 selected).
+  [OK]   Ctrl+G              Sectors mode: floor-height gradient.
+  [OK]   Shift+G             Sectors mode: ceiling-height gradient.
+  [OK]   Shift+C             Curve Linedefs dialog.
+  [OK]   Shift+D             Make Door dialog.
+  [OK]   Shift+T             Toggle Synchronized Things Editing.
+  [OK]   Shift+L             Point selected things at the cursor.
+  [OK]   Ctrl+Shift+A        Align selected things to the nearest linedef.
+  [PLAN] Ctrl+Shift+L        Point selected things away from the cursor. The
+                             current handler requires Ctrl to be absent, so
+                             this combination is not reachable yet.
+  [OK]   Ctrl+Z / Ctrl+Y     Undo/redo (global map actions).
+
+================================================================================
+2D MAP EDITOR - DRAWING
+================================================================================
+  [OK]   Ctrl+D              Start Draw Lines.
+  [OK]   Ctrl+Shift+D        Start Draw Rectangle.
+  [OK]   Shift+Alt+D         Start Draw Ellipse.
+  [OK]   Ctrl+Alt+D          Start Draw Curve.
+  [OK]   Ctrl+Shift+Alt+D    Start Draw Curve (extra alias).
+  [OK]   Ctrl+RMB (vertex)   Vertices mode: start Draw Lines from the
+                             highlighted vertex. Finish normally (Enter/RMB/
+                             close the loop) to use the usual vertex/line/
+                             sector stitching and merging rules.
+  [OK]   Backspace           Remove the last point while drawing.
+  [OK]   Ctrl+Backspace      Remove the first point while drawing.
+  [OK]   Return              Finish the current draw.
+  [OK]   Esc                 Cancel the current draw (or keep drawing when
+                             Continuous Drawing is enabled).
+  [OK]   Shift               While drawing/dragging: invert Snap to Grid.
+  [OK]   Ctrl                While drawing/dragging: invert Snap to Geometry.
+  [OK]   Shift+Alt           While dragging: snap movement to cardinal axes.
+  [OK]   Alt                 While dragging: preserve the grid increment.
+  [OK]   [ / ]               Adjust grid size used by snapping.
+
+================================================================================
+2D MAP EDITOR - WHEEL + MODIFIER ACTIONS
+================================================================================
+  [OK]   Wheel               Zoom at the cursor.
+  [OK]   Ctrl+wheel          Sectors mode: previous/next brightness level.
+  [OK]   Ctrl+Alt+wheel      Sectors mode: raise/lower floors by 8 units.
+  [OK]   Shift+wheel         Sectors mode: raise/lower ceilings by 8 units.
+  [OK]   Ctrl+Shift+wheel    Things mode: rotate selected things by 45 degrees.
+  [OK]   Ctrl+Shift+wheel    Edit Selection: rotate the selection by 5 degrees.
+  [OK]   Shift+wheel         Drawing rectangle/ellipse: subdivisions.
+  [OK]   Ctrl+wheel          Drawing rectangle/ellipse: bevel.
+  [OK]   Ctrl+Shift+wheel    Drawing ellipse: starting angle.
+  [OK]   Ctrl+wheel          Drawing grid: horizontal slices.
+  [OK]   Shift+wheel         Drawing grid: vertical slices.
+  [OK]   Shift+wheel         Drawing curve: double/halve segment length.
+
+================================================================================
+3D VISUAL MODE - CAMERA AND VIEW
+================================================================================
+  [OK]   E / D / S / F       UDB reset defaults: forward / back / left / right.
+  [OK]   W                   UDB reset default: capture/release mouse.
+  [OK]   W / S / A / D       Current saved profile: forward / back / left / right.
+  [OK]   Escape              Current saved profile: capture/release mouse.
+  [OK]   Shift               Hold for double movement speed.
+  [OK]   Ctrl+Shift+G        Go To Coordinates dialog; moves the camera.
+  [OK]   H                   Toggle hover highlight.
+  [OK]   B                   Toggle full brightness.
+  [OK]   T                   Cycle thing visibility OFF / SPRITE ONLY / ON.
+  [OK]   C                   Clear the visual selection.
+  [OK]   Ctrl+Z / Ctrl+Y     Undo/redo map edits and keep the camera.
+  Note: There is no keyboard exit from the 3D tab; use the "2D Map" toolbar
+        button. W toggles mouse capture/release while staying in 3D.
+  [PLAN] Vertical fly keys    Up/down movement is not bound yet.
+  [PLAN] Orbit/move-to-cursor Camera orbit and move-camera-to-cursor actions
+                             are planned but have no default keys.
+
+================================================================================
+3D VISUAL MODE - SELECTION AND TARGETING
+================================================================================
+  [OK]   C                   Clear selection.
+  [OK]   PgUp                Raise target/selected floors or ceilings to the
+                             next higher neighbouring level.
+  [OK]   PgDn                Lower target/selected floors or ceilings to the
+                             next lower neighbouring level.
+  [OK]   Ctrl+PgUp           Align selected floors to the highest selected
+                             floor (or ceilings to the highest selected ceiling).
+  [OK]   Ctrl+PgDn           Align selected floors to the lowest selected
+                             floor (or ceilings to the lowest selected ceiling).
+  [OK]   Y                   Look through the selected thing.
+  [OK]   H / B / T           Highlight / full brightness / thing visibility
+                             toggles (as above).
+
+================================================================================
+3D VISUAL MODE - SURFACE HEIGHT AND BRIGHTNESS
+================================================================================
+  [OK]   Wheel               Raise/lower target or selected floors/ceilings by 8.
+  [OK]   Shift+wheel         Raise/lower by 1.
+  [OK]   Ctrl+wheel          Previous/next brightness level.
+  [OK]   Ctrl+Shift+wheel    Rotate selected things by 45 degrees.
+  [OK]   Delete              Delete target things, or clear target/selected
+                             floor, ceiling or wall textures.
+  [OK]   Insert              Insert a thing at the crosshair and open its
+                             property dialog when Edit New Thing is on.
+  [OK]   U                   Toggle upper-unpegged on target/selected walls.
+  [OK]   L                   Toggle lower-unpegged on target/selected walls.
+  [OK]   Shift+R             Reset classic texture offsets.
+  [PLAN] Ctrl+Alt+A          Fit/auto-align textures (UDB action, not bound).
+  [UDMF] Alt+S               Slope floor/ceiling (UDMF-only in UDB).
+  [UDMF] Ctrl+M              Match brightness (UDMF-only in UDB).
+  [UDMF] Ctrl+Shift+R        Reset local texture transforms (UDMF only).
+  [UDMF] Numpad 4/5/6/7/8/9  Scale textures/things (UDMF/local transforms).
+
+================================================================================
+3D VISUAL MODE - TEXTURES
+================================================================================
+  [OK]   Ctrl+C              Copy the target texture. Also copies selected
+                             things when things are selected.
+  [OK]   Ctrl+V              Paste copied things at the crosshair.
+  [OK]   Shift+C             Copy texture offsets from the target wall.
+  [OK]   Shift+V             Paste copied texture offsets to selected walls.
+  [OK]   Ctrl+Shift+C        Copy properties from the selection/target.
+  [OK]   Ctrl+Alt+V          Paste properties onto the selection/target.
+  [OK]   Ctrl+Shift+V        Paste properties (same as Ctrl+Alt+V here).
+  [OK]   A                   UDB reset default: auto-align texture X.
+  [OK]   Shift+A             UDB reset default: auto-align on Y.
+  [OK]   Ctrl+A              UDB reset default: auto-align on X in 3D.
+  [OK]   Ctrl+Shift+A        UDB reset default: auto-align on both axes.
+  [OK]   Q / Shift+Q / Ctrl+Q / Ctrl+Shift+Q  Current profile: align X / Y / X / both.
+  [OK]   Left/Right/Up/Down  Move texture offsets by 1 pixel; also move
+                             selected things by one grid step.
+  [OK]   Shift+arrows        Move texture offsets by 8 pixels.
+  [OK]   Ctrl+arrows         Move texture offsets by the current grid size.
+  [PLAN] Ctrl+Shift+V        UDB "paste properties with options" dialog; this
+                             build currently performs a normal properties paste.
+  [UDMF] Alt+S               Slope texture/floor (UDMF-only).
+  [UDMF] Ctrl+Shift+R        Reset local transforms (UDMF-only).
+  [UDMF] Numpad 4-9          Scale textures/things (UDMF-only).
+
+================================================================================
+3D VISUAL MODE - THINGS
+================================================================================
+  [OK]   Insert              Insert a thing at the crosshair.
+  [OK]   Delete              Delete the target/selected thing.
+  [OK]   Ctrl+C              Copy selected things (and the target texture).
+  [OK]   Ctrl+X              Cut selected things.
+  [OK]   Ctrl+V              Paste copied things at the crosshair.
+  [OK]   Arrow keys          Move selected things relative to the camera by one
+                             grid step.
+  [OK]   Ctrl+Shift+wheel    Rotate selected things by 45 degrees.
+  [OK]   Y                   Look through the selected thing.
+  [OK]   T                   Cycle thing visibility.
+  [UDMF] Numpad 4-9          Thing scaling is UDMF-only in UDB and not
+                             implemented here.
+
+================================================================================
+3D VISUAL MODE - TEST AND TOOLS
+================================================================================
+  [OK]   Ctrl+F9             Test map from the current camera position using a
+                             temporary WAD.
+  [PLAN] F9                 UDB's visual-mode Test Map action is not bound in
+                             the 3D canvas; use Ctrl+F9 here.
+  [MENU] Split Linedef (Visual Mode)          Map menu action; no default key.
+  [MENU] Select Opposite Surfaces (Visual Mode)  Map menu action; no default key.
+
+================================================================================
+MAP MENU ACTIONS WITH NO DEFAULT KEY
+================================================================================
+  These are implemented but currently only reached through the Map menu (or
+  toolbar); they are not missing shortcuts unless a future plan assigns one.
+
+  2D:
+    Make Sector Mode (click inside)
+    Split Linedefs
+    Align Linedefs
+    Draw Grid
+    Radial Shape Drawing
+    Place Things at Shape Vertices
+    Continuous Drawing
+    Auto-Close Drawing
+    Select Similar
+    Thing Filters...
+    Change Map Element Index...
+    Flip Selection Horizontally
+    Flip Selection Vertically
+    Curve Linedefs (also Shift+C)
+    Make Door (also Shift+D)
+
+  3D:
+    Split Linedef (Visual Mode)
+    Select Opposite Surfaces (Visual Mode)
+
+================================================================================
+PLANNED OR UDB-ONLY SHORTCUTS NOT ACTIVE HERE
+================================================================================
+  [PLAN] Ctrl+= / Ctrl+-       Zoom in/out active view (implementation plan).
+  [PLAN] Ctrl+0                Fit/reset active view.
+  [PLAN] Shift+S               Snap toggle (implementation plan; snapping is
+                               currently controlled by toolbar/preferences and
+                               by Shift during drag/draw).
+  [PLAN] G                     Grid toggle in the original implementation plan;
+                               superseded by Alt+G.
+  [PLAN] 1/2/3/4               Element modes in the original plan; superseded
+                               by V/L/S/T and 1-0 selection groups.
+    [OK]   Preferences > Keyboard Shortcuts rebinds all registered actions;
+      current saved profile uses WASD, Reset to Defaults uses UDB ESDF.
+  [PLAN] Ctrl+Alt+A            Fit textures (visual mode).
+  [PLAN] Ctrl+Shift+L          Point things away from the cursor.
+  [PLAN] Ctrl+Shift+V          Paste properties with options.
+  [PLAN] Insert (Vertices)     UDB inserts a vertex/splits a line; here Insert
+                               starts Draw Lines outside Things mode.
+  [PLAN] F9 (3D)               Test map from the current view.
+  [PLAN] Arrow/vertical keys   Unbound vertical fly movement.
+  [PLAN] Orbit/move-to-cursor  Unbound camera actions.
+  [UDMF] Alt+S                 Slope surfaces.
+  [UDMF] Ctrl+M                Match brightness.
+  [UDMF] Ctrl+Shift+R          Reset local texture transforms.
+  [UDMF] Numpad 4-9            Scale surfaces/things.
+  [UDMF] Ctrl+Shift+wheel      Rotate flats.
+  [N/A]  Thing helper overlays (event lines, radii) and lightfog flags are
+         Hexen/UDMF features; they have no Doom-binary shortcut.
+
+================================================================================
+KNOWN UDB DEFAULT DIFFERENCES / COLLISIONS
+================================================================================
+  - UDB F9 = Test Map. Here 2D F9 = Run .WAD, and Ctrl+F9 = Test From
+    Position. In 3D only Ctrl+F9 is bound.
+  - UDB F5 = Preferences. Here Preferences is Ctrl+,.
+  - UDB F2 = Map Options in the map editor. Here F2 renames the selected lump
+    in a WAD tab and does nothing on the map canvas.
+  - UDB Ctrl+N / Ctrl+O = New Map / Open Map. Here they create/open WADs; use
+    the WAD menu for New Map.
+  - UDB Ctrl+Alt+Shift+S = Save Map Into. Here Ctrl+S saves the map into the
+    current WAD and Ctrl+Shift+S performs Save As.
+  - UDB F8 reloads resources and F11 shows errors. Here both are menu actions;
+    Map Analysis is F4.
+  - UDB Ctrl+W = Place Visual Start. Here Ctrl+W closes the active tab and the
+    3D canvas consumes it, so the visual-start action is not available.
+  - UDB W enters and exits Visual Mode. Here W opens 3D from 2D, then toggles
+    mouse capture inside 3D; return with the "2D Map" button.
+  - UDB Shift+V inserts a vertex in classic modes. Here Insert starts drawing
+    or inserts a thing; Shift+V is not bound in 2D.
+  - UDB M toggles middle textures in visual mode. Here M is Make Sector in 2D
+    and is unbound in 3D.
+  - UDB prefab shortcuts (P, Ctrl+Shift+P) are outside the current project's
+    targeted UDB parity scope.
+  - Opinionated addition: Ctrl+RMB on a highlighted vertex in Vertices mode
+    starts Draw Lines from that vertex. This is not a UDB default.
+  - UDB's C clears selection, but text fields still use their native editing
+    shortcuts when they have focus.
+
+================================================================================
+END OF KEYBOARD SHORTCUT HELP
+================================================================================
