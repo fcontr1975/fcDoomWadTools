@@ -881,6 +881,132 @@ def test_udb_property_dialog_edits_selection(root, tmp_path, fixture_dir) -> Non
     close_tabs(editor)
 
 
+def test_screen_centered_position_uses_monitor_center() -> None:
+    from fcdoomwad.ui.map_tab import _screen_centered_position
+
+    class FakeDialog:
+        def winfo_screenwidth(self):
+            return 1920
+
+        def winfo_screenheight(self):
+            return 1080
+
+    assert _screen_centered_position(FakeDialog(), 400, 600) == (760, 240)
+    assert _screen_centered_position(FakeDialog(), 2000, 1200) == (0, 0)
+
+
+def test_property_dialog_centering_is_opt_in(
+    root, tmp_path, fixture_dir, monkeypatch
+) -> None:
+    import fcdoomwad.ui.map_tab as map_tab_module
+
+    editor = make_editor(root, tmp_path)
+    tab, map_tab = open_map(root, editor, tmp_path, fixture_dir, "centerdialog.wad")
+    map_tab.mode = "lines"
+    line = next(line for line in map_tab.map.linedefs if line.front is not None)
+    map_tab.selected = {line}
+    calls = []
+    monkeypatch.setattr(
+        map_tab_module,
+        "_screen_centered_position",
+        lambda dialog, width, height: (
+            calls.append((width, height)) or (10, 20)
+        ),
+    )
+    map_tab.open_property_dialog()
+    root.update()
+    assert calls == []
+    map_tab.close_property_dialog()
+    map_tab.open_property_dialog(center_on_screen=True)
+    root.update()
+    assert calls
+    assert map_tab._props_dialog is not None
+    map_tab.close_property_dialog()
+    map_tab.map_undo.mark_saved()
+    tab.wad.undo.mark_saved()
+    close_tabs(editor)
+
+
+def test_moved_property_dialog_position_persists_across_modes(
+    root, tmp_path, fixture_dir, monkeypatch
+) -> None:
+    import fcdoomwad.ui.map_tab as map_tab_module
+    from fcdoomwad.prefs import Preferences
+
+    editor = make_editor(root, tmp_path)
+    tab, map_tab = open_map(
+        root, editor, tmp_path, fixture_dir, "persistdialog.wad"
+    )
+    map_tab.mode = "lines"
+    map_tab.mode_var.set("lines")
+    line = next(line for line in map_tab.map.linedefs if line.front is not None)
+    map_tab.selected = {line}
+    map_tab.open_property_dialog()
+    root.update()
+    dialog = map_tab._props_dialog
+    assert dialog is not None
+    deadline = time.monotonic() + 1.0
+    while time.monotonic() < deadline:
+        root.update()
+        time.sleep(0.01)
+    start_x = dialog.winfo_x()
+    start_y = dialog.winfo_y()
+    moved_x = start_x + 120
+    moved_y = start_y + 80
+    dialog.geometry(f"+{moved_x}+{moved_y}")
+    root.update()
+    assert dialog.winfo_x() == moved_x
+    assert dialog.winfo_y() == moved_y
+    map_tab.close_property_dialog()
+    root.update()
+    stored = Preferences(editor.prefs.path).get("property_dialog_positions")
+    assert stored.get("lines") == [moved_x, moved_y]
+
+    centering_calls = []
+    restored_calls = []
+    monkeypatch.setattr(
+        map_tab_module,
+        "_screen_centered_position",
+        lambda *args: centering_calls.append(args) or (1, 1),
+    )
+    monkeypatch.setattr(
+        map_tab_module,
+        "_clamp_dialog_position",
+        lambda dialog, x, y, width, height: (
+            restored_calls.append((x, y)) or (x, y)
+        ),
+    )
+    map_tab.open_property_dialog(center_on_screen=True)
+    root.update()
+    assert restored_calls == [(moved_x, moved_y)]
+    assert centering_calls == []
+    map_tab.close_property_dialog()
+    map_tab.map_undo.mark_saved()
+    tab.wad.undo.mark_saved()
+    close_tabs(editor)
+
+
+def test_property_dialog_type_follows_selected_element(
+    root, tmp_path, fixture_dir
+) -> None:
+    editor = make_editor(root, tmp_path)
+    tab, map_tab = open_map(root, editor, tmp_path, fixture_dir, "kinddialog.wad")
+    map_tab.mode = "lines"
+    map_tab.mode_var.set("lines")
+    sector = map_tab.map.sectors[0]
+    map_tab.selected = {sector}
+    map_tab.open_property_dialog(center_on_screen=True)
+    root.update()
+    dialog = map_tab._props_dialog
+    assert dialog is not None
+    assert "Sector" in dialog.title()
+    assert map_tab._property_kind == "sectors"
+    map_tab.close_property_dialog()
+    map_tab.map_undo.mark_saved()
+    tab.wad.undo.mark_saved()
+    close_tabs(editor)
+
+
 def test_udb_mixed_property_values_are_preserved(
     root, tmp_path, fixture_dir
 ) -> None:
@@ -1466,8 +1592,8 @@ def test_udb_make_sector_from_selected_lines(root, tmp_path, fixture_dir) -> Non
     map_tab._on_key(key_event("m"))
     assert len(map_tab.map.sectors) == 1
     sector = map_tab.map.sectors[0]
-    assert map_tab.mode == "sectors"
-    assert map_tab.selected == {sector}
+    assert map_tab.mode == "lines"
+    assert map_tab.selected == set(map_tab.map.linedefs)
     for line in map_tab.map.linedefs:
         assert line.front is not None
         assert line.back is None

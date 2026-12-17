@@ -62,6 +62,7 @@ DEFAULTS: Dict[str, Any] = {
     "map_view_mode": "floors",
     "map_thing_filter": [],
     "map_edit_new_thing": True,
+    "property_dialog_positions": {},
     "map_shape_radial": False,
     "map_place_things_at_vertices": False,
     "map_continuous_drawing": False,
@@ -158,6 +159,22 @@ class Preferences:
         result["lump_bookmarks"] = [
             entry for entry in bookmarks if isinstance(entry, dict)
         ][-100:]
+
+        positions = result.get("property_dialog_positions")
+        cleaned_positions: Dict[str, List[int]] = {}
+        if isinstance(positions, dict):
+            for key, value in positions.items():
+                if not isinstance(key, str):
+                    continue
+                if not isinstance(value, (list, tuple)) or len(value) != 2:
+                    continue
+                try:
+                    x = int(value[0])
+                    y = int(value[1])
+                except (TypeError, ValueError):
+                    continue
+                cleaned_positions[key] = [x, y]
+        result["property_dialog_positions"] = cleaned_positions
 
         resources = result.get("resource_wads")
         if not isinstance(resources, list):

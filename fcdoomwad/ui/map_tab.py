@@ -204,6 +204,26 @@ class MapStateCommand:
         self.owner._restore_map_state(self.before)
 
 
+def _screen_centered_position(widget, width: int, height: int) -> Tuple[int, int]:
+    screen_width = int(widget.winfo_screenwidth())
+    screen_height = int(widget.winfo_screenheight())
+    return (
+        max(0, (screen_width - width) // 2),
+        max(0, (screen_height - height) // 2),
+    )
+
+
+def _clamp_dialog_position(
+    widget, x: int, y: int, width: int, height: int
+) -> Tuple[int, int]:
+    screen_width = int(widget.winfo_screenwidth())
+    screen_height = int(widget.winfo_screenheight())
+    return (
+        max(0, min(int(x), max(0, screen_width - width))),
+        max(0, min(int(y), max(0, screen_height - height))),
+    )
+
+
 class MapTab(ViewerTab):
     def __init__(
         self,
@@ -316,6 +336,7 @@ class MapTab(ViewerTab):
         self._props_generation = 0
         self._props_host_frame = None
         self._props_dialog = None
+        self._property_kind = "default"
         self.on_property_dialog_closed: Optional[Callable[[], None]] = None
         self._thing_preview_photo = None
         self._thing_preview_cache: Dict[int, Image.Image] = {}
@@ -3424,10 +3445,11 @@ class MapTab(ViewerTab):
             self.map.sectors.remove(sector)
 
         self.node_data_stale = True
-        self.mode_var.set("sectors")
-        self.mode = "sectors"
-        self.selected = {new_sector}
-        self.selection_order = [new_sector]
+        boundary_lines = [
+            line for line in loop_edges if line in self.map.linedefs
+        ]
+        self.selected = set(boundary_lines)
+        self.selection_order = list(boundary_lines)
         self._after_edit("Make sector from selected lines", before)
         self._populate_properties()
         self.editor.set_status(
@@ -6346,6 +6368,7 @@ class MapTab(ViewerTab):
 
     def _populate_properties(self) -> None:
         self._clear_properties()
+        self._property_kind = "default"
         if not self.selected:
             ttk.Label(
                 self._props_host_frame,
@@ -6373,6 +6396,12 @@ class MapTab(ViewerTab):
             candidates,
             key=lambda item: getattr(item, "id", 0),
         )[0]
+        self._property_kind = {
+            MapVertex: "vertices",
+            MapLinedef: "lines",
+            MapSector: "sectors",
+            MapThing: "things",
+        }.get(type(element), "default")
         self._props_host_frame.columnconfigure(1, weight=1)
         ttk.Label(
             self._props_host_frame,
@@ -6632,7 +6661,7 @@ class MapTab(ViewerTab):
         if callback is not None:
             callback()
 
-    def open_property_dialog(self) -> None:
+    def open_property_dialog(self, center_on_screen: bool = False) -> None:
         if not self.selected:
             self._populate_properties()
             return
@@ -6642,14 +6671,8 @@ class MapTab(ViewerTab):
             except Exception:
                 pass
             self._props_dialog = None
-        title = {
-            "vertices": "Vertex Properties",
-            "lines": "Linedef Properties",
-            "sectors": "Sector Properties",
-            "things": "Thing Properties",
-        }.get(self.mode, "Map Element Properties")
         dialog = tk.Toplevel(self)
-        dialog.title(title)
+        dialog.title("Map Element Properties")
         dialog.transient(self)
         dialog.minsize(320, 240)
         frame = ttk.Frame(dialog, padding=8)
@@ -6659,19 +6682,96 @@ class MapTab(ViewerTab):
         self._props_dialog = dialog
         self._props_host_frame = frame
         self._populate_properties()
+        position_key = self._property_kind
+        dialog.title(
+            {
+                "vertices": "Vertex Properties",
+                "lines": "Linedef Properties",
+                "sectors": "Sector Properties",
+                "things": "Thing Properties",
+            }.get(position_key, "Map Element Properties")
+        )
         dialog.update_idletasks()
         width = max(340, dialog.winfo_reqwidth())
         height = max(280, min(760, dialog.winfo_reqheight()))
+        positions = self.editor.prefs.get("property_dialog_positions", {})
+        saved_position = (
+            positions.get(position_key) if isinstance(positions, dict) else None
+        )
+        x = y = None
+        if (
+            isinstance(saved_position, (list, tuple))
+            and len(saved_position) == 2
+        ):
+            try:
+                x = int(saved_position[0])
+                y = int(saved_position[1])
+            except (TypeError, ValueError):
+                x = y = None
         try:
-            x = self.winfo_rootx() + 80
-            y = self.winfo_rooty() + 80
+            if x is not None and y is not None:
+                x, y = _clamp_dialog_position(dialog, x, y, width, height)
+            elif center_on_screen:
+                x, y = _screen_centered_position(dialog, width, height)
+            else:
+                x = self.winfo_rootx() + 80
+                y = self.winfo_rooty() + 80
             dialog.geometry(f"{width}x{height}+{x}+{y}")
         except Exception:
-            pass
+            x = y = None
+
+        position_state = {
+            "baseline": None,
+            "last": (x, y) if x is not None and y is not None else None,
+            "moved": False,
+        }
+
+        def on_configure(event) -> None:
+            if event.widget is not dialog:
+                return
+            try:
+                position = (dialog.winfo_x(), dialog.winfo_y())
+            except tk.TclError:
+                return
+            position_state["last"] = position
+            baseline = position_state["baseline"]
+            if baseline is None:
+                return
+            if (
+                abs(position[0] - baseline[0]) > 3
+                or abs(position[1] - baseline[1]) > 3
+            ):
+                position_state["moved"] = True
+
+        def capture_position_baseline() -> None:
+            if not dialog.winfo_exists():
+                return
+            try:
+                baseline = (dialog.winfo_x(), dialog.winfo_y())
+            except tk.TclError:
+                return
+            position_state["baseline"] = baseline
+            position_state["last"] = baseline
+
+        def remember_position() -> None:
+            if not position_state["moved"] or position_state["last"] is None:
+                return
+            current = (
+                self.editor.prefs.get("property_dialog_positions", {})
+            )
+            if not isinstance(current, dict):
+                current = {}
+            current[position_key] = [
+                int(position_state["last"][0]),
+                int(position_state["last"][1]),
+            ]
+            self.editor.prefs.set("property_dialog_positions", current)
+            self.editor.prefs.save()
 
         def on_destroy(event) -> None:
             if event.widget is not dialog:
                 return
+            remember_position()
             if self._props_dialog is dialog:
                 self._props_dialog = None
                 self._props_host_frame = self.props_frame
@@ -6681,7 +6781,9 @@ class MapTab(ViewerTab):
         ).pack(side=tk.RIGHT)
         dialog.protocol("WM_DELETE_WINDOW", self.close_property_dialog)
         dialog.bind("<Escape>", lambda _event: self.close_property_dialog())
+        dialog.bind("<Configure>", on_configure, add="+")
         dialog.bind("<Destroy>", on_destroy)
+        dialog.after(150, capture_position_baseline)
         dialog.focus_set()
 
 

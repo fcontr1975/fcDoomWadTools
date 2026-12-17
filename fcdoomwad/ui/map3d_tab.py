@@ -1499,7 +1499,7 @@ class Map3DTab(ViewerTab):
             self.map_tab.selected = {thing}
             self.map_tab.selection_order = [thing]
             self.map_tab._populate_properties()
-            self.map_tab.open_property_dialog()
+            self.map_tab.open_property_dialog(center_on_screen=True)
 
     def split_linedef_visual(self) -> None:
         if self.pick_scene is None:
@@ -1688,7 +1688,7 @@ class Map3DTab(ViewerTab):
             self.map_tab.on_property_dialog_closed = (
                 self._resume_fly_after_properties if keep_resume else None
             )
-            self.map_tab.open_property_dialog()
+            self.map_tab.open_property_dialog(center_on_screen=True)
 
     def _resume_fly_after_properties(self) -> None:
         if not self.winfo_exists():

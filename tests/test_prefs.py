@@ -35,3 +35,21 @@ def test_visual_overlay_color_and_alpha_preferences_normalize(tmp_path) -> None:
     assert prefs.get("visual_highlight_alpha") == 1.0
     assert prefs.get("visual_selection_color") == "#123abc"
     assert prefs.get("visual_selection_alpha") == 0.0
+
+
+def test_property_dialog_positions_normalize(tmp_path) -> None:
+    path = tmp_path / "options.cfg"
+    path.write_text(
+        '{"property_dialog_positions":{'
+        '"lines":[10,20],'
+        '"sectors":["30","40"],'
+        '"things":[1],'
+        '"vertices":"bad",'
+        '"bad-key":null}}',
+        encoding="utf-8",
+    )
+    prefs = Preferences(path)
+    assert prefs.get("property_dialog_positions") == {
+        "lines": [10, 20],
+        "sectors": [30, 40],
+    }

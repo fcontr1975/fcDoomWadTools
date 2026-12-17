@@ -890,6 +890,16 @@ R8. Existing tests encode old behaviour (green sector fill, bracket direction,
             precedence over global fallbacks. Added manager, dialog and 3D
             key-dispatch regressions; full suite 245 passed, 1 optional-3D
             skip.
+2026-12-17  Map editor UX adjustments: Make Sector from selected lines now
+            stays in Linedefs mode with the boundary lines selected instead of
+            switching to Sectors mode. Property dialogs opened from 3D center
+            on the screen until moved, remember user-moved positions per
+            property type across both map views, and derive their title and
+            saved-position key from the actual selected element type (so a
+            3D sector edit shows Sector Properties even if the last 2D mode was
+            Linedefs). Preferences normalize and clamp saved positions to the
+            current screen. Added regression tests; full suite 250 passed, 1
+            optional-3D skip.
 2026-12-16  Added a Preferences > Keyboard Shortcuts editor for registered
             global, 2D and 3D actions, including menu-only functions. Bindings
             persist in options.cfg; Reset to Defaults restores UDB chords. The

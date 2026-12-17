@@ -89,7 +89,8 @@ roadmap and current status.
     no middle textures; new single-sided boundary walls keep the wall texture.
   - Make Sector from selected linedefs (M) validates a closed polygon, merges
     coincident vertices/edges, and repairs sidedef ownership for enclosed
-    sectors while preserving their sector properties.
+    sectors while preserving their sector properties. It stays in Linedefs
+    mode with the boundary lines selected.
   - Map > Repair Sectors re-sectors selected enclosing sectors and all fully
     enclosed descendants as one undoable edit; new sectors are repaired when
     created or pasted.
@@ -114,8 +115,9 @@ roadmap and current status.
     deletes and undo/redo rebuild the 3D geometry immediately without resetting
     the camera.
   - Switching to a 3D tab captures the mouse. Editing a surface opens the
-    properties window; closing it returns to the mode you were in (fly or
-    released).
+    properties window centered on the screen until you move it; moved
+    positions are remembered per property type and reused in both 2D and 3D.
+    Closing the window returns to the mode you were in (fly or released).
 - Preferences dialog for base IWAD, extra resource WADs, Doom game executable
   and command-line arguments, grid/thumbnail sizes, backup behavior, undo depth
   and node builder configuration.
