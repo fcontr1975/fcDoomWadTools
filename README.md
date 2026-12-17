@@ -70,7 +70,8 @@ roadmap and current status.
     and numeric changes, while texture, flag, special and type selectors commit
     immediately.
   - Move vertices and things, add vertices/things, delete elements.
-  - Draw line chains and closed sectors.
+  - Draw line chains and closed sectors. Newly drawn two-sided lines default to
+    no middle textures; new single-sided boundary walls keep the wall texture.
   - Make Sector from selected linedefs (M) validates a closed polygon, merges
     coincident vertices/edges, and repairs sidedef ownership for enclosed
     sectors while preserving their sector properties.
@@ -238,12 +239,18 @@ UDB bindings; this workspace's saved profile uses WASD for 3D movement.
 | Shift+C / Shift+V | Copy / paste texture offsets |
 | Ctrl+Shift+C / Ctrl+Alt+V | Copy / paste properties |
 | Ctrl+MMB | Move selected things to the crosshair location |
+| F9 | Test map from the Player 1 start |
 | Ctrl+F9 | Test map from the current camera position |
 
 The Map menu also exposes unbound UDB actions: split/align linedefs, curve
 linedefs, make door, draw grid, select similar, thing filters, change element
 index, radial/continuous/auto-close drawing options, and the visual-mode split
 linedef / select opposite surface actions.
+
+Additional UDB camera actions have no default keys and can be bound in
+Preferences: move camera up/down, orbit around the cursor target, and move
+camera to the cursor. The 2D Always Show Vertices and Fixed Things Scale
+toggles are bindable there as well.
 
 Use the "2D Map" toolbar button to return to the 2D editor. The mouse is
 captured automatically when entering 3D mode; press Escape to release/capture

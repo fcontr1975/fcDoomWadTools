@@ -55,6 +55,9 @@ def test_mouse_look_applies_relative_delta_when_captured() -> None:
     warps = []
     view = object.__new__(Map3DTab)
     view._capture_active = True
+    view.keys = set()
+    view._orbit_center = None
+    view._orbit_radius = 0.0
     view._pointer_inside = False
     view._last_mouse = None
     view.mouse_sens_x = 4

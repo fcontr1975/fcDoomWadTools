@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import time
 
 import shutil
 import tkinter as tk
@@ -443,6 +444,7 @@ def test_udb_rectangle_ellipse_curve_drawing(root, tmp_path, fixture_dir) -> Non
         assert line.back is None
         assert line.flags & LINEDEF_FLAG_IMPASSABLE
         assert not (line.flags & LINEDEF_FLAG_TWO_SIDED)
+        assert line.front.middle == "STARTAN3"
 
     map_tab._start_draw(128, 128, "ellipse")
     map_tab._handle_draw_click(192, 192)
@@ -1419,6 +1421,8 @@ def test_udb_draw_adjacent_sector_reuses_shared_wall(
     ]
     assert len(shared) == 1
     assert shared[0].front is not None and shared[0].back is not None
+    assert shared[0].front.middle == "-"
+    assert shared[0].back.middle == "-"
     assert shared[0].flags & LINEDEF_FLAG_TWO_SIDED
     assert not (shared[0].flags & LINEDEF_FLAG_IMPASSABLE)
     for line in map_tab.map.linedefs:
@@ -1964,6 +1968,8 @@ def test_udb_open_line_inside_sector_is_two_sided(root, tmp_path, fixture_dir) -
     assert new_line.front is not None and new_line.back is not None
     assert new_line.front.sector is sector
     assert new_line.back.sector is sector
+    assert new_line.front.middle == "-"
+    assert new_line.back.middle == "-"
     map_tab.map_undo.mark_saved()
     tab.wad.undo.mark_saved()
     close_tabs(editor)
@@ -2063,6 +2069,184 @@ def test_udb_visual_flood_selection(root, tmp_path, fixture_dir) -> None:
     view._clear_visual_selection()
     view._select_surface(walls[0], 0x0004)
     assert len(view.selected_surfaces) >= 1
+    map_tab.map_undo.mark_saved()
+    tab.wad.undo.mark_saved()
+    close_tabs(editor)
+
+
+def test_udb_visual_vertical_fly_actions(root, tmp_path, fixture_dir) -> None:
+    from fcdoomwad.ui.map3d_tab import MAP3D_AVAILABLE
+
+    if not MAP3D_AVAILABLE:
+        pytest.skip("3D backend is unavailable")
+    editor = make_editor(root, tmp_path)
+    tab, map_tab = open_map(root, editor, tmp_path, fixture_dir, "verticalfly.wad")
+    editor.open_map_3d(map_tab)
+    root.update()
+    view = collect(editor, Map3DTab)[0]
+    editor.prefs.set(
+        "keybinds",
+        {"visual.move_up": "r", "visual.move_down": "v"},
+    )
+    view.camera_x = 128.0
+    view.camera_y = 128.0
+    view.camera_z = 64.0
+    view.yaw = 0.0
+    view.pitch = 0.0
+    view.move_speed = 600.0
+    view._on_key_press(key_event("r"))
+    assert "moveup" in view.keys
+    view._last_tick_time = time.monotonic() - 0.1
+    before = view.camera_z
+    view._update_movement()
+    assert view.camera_z > before
+    view._on_key_release(key_event("r"))
+    assert "moveup" not in view.keys
+    view._on_key_press(key_event("v"))
+    assert "movedown" in view.keys
+    view._last_tick_time = time.monotonic() - 0.1
+    raised = view.camera_z
+    view._update_movement()
+    assert view.camera_z < raised
+    view._on_key_release(key_event("v"))
+    map_tab.map_undo.mark_saved()
+    tab.wad.undo.mark_saved()
+    close_tabs(editor)
+
+
+def test_udb_visual_orbit_and_move_camera_to_cursor(
+    root, tmp_path, fixture_dir
+) -> None:
+    from fcdoomwad.ui.map3d_tab import MAP3D_AVAILABLE
+
+    if not MAP3D_AVAILABLE:
+        pytest.skip("3D backend is unavailable")
+    editor = make_editor(root, tmp_path)
+    tab, map_tab = open_map(root, editor, tmp_path, fixture_dir, "orbit.wad")
+    editor.open_map_3d(map_tab)
+    root.update()
+    view = collect(editor, Map3DTab)[0]
+
+    view.camera_x = 128.0
+    view.camera_y = 128.0
+    view.camera_z = 64.0
+    view.yaw = 0.0
+    view.pitch = 0.0
+    view._orbit_center = None
+    view._orbit_radius = 0.0
+    view._capture_active = True
+    view._aim_pick_point = lambda: (200.0, 128.0, 64.0)
+    view.mouse_capture = SimpleNamespace(
+        warp_to_center=lambda _width, _height: None
+    )
+    view.canvas = SimpleNamespace(
+        winfo_width=lambda: 400,
+        winfo_height=lambda: 200,
+    )
+    view.keys = {"orbit"}
+    view._last_mouse = (200, 100)
+    before = (view.camera_x, view.camera_y, view.camera_z)
+    view._on_mouse_look(SimpleNamespace(x=280, y=100))
+    distance = math.sqrt(
+        (view.camera_x - 200.0) ** 2
+        + (view.camera_y - 128.0) ** 2
+        + (view.camera_z - 64.0) ** 2
+    )
+    assert abs(distance - 72.0) < 0.1
+    assert (view.camera_x, view.camera_y) != before[:2]
+    assert view.yaw != 0.0
+
+    view.camera_x = 128.0
+    view.camera_y = 128.0
+    view.camera_z = 64.0
+    view._aim_pick_point = lambda: (100.0, 100.0, 0.0)
+    view.move_camera_to_cursor()
+    assert abs(view.camera_x - 107.0) < 0.01
+    assert abs(view.camera_y - 107.0) < 0.01
+    assert abs(view.camera_z - 16.0) < 0.01
+    map_tab.map_undo.mark_saved()
+    tab.wad.undo.mark_saved()
+    close_tabs(editor)
+
+
+def test_udb_visual_f9_tests_from_player_start(root, tmp_path, fixture_dir) -> None:
+    from fcdoomwad.ui.map3d_tab import MAP3D_AVAILABLE
+
+    if not MAP3D_AVAILABLE:
+        pytest.skip("3D backend is unavailable")
+    editor = make_editor(root, tmp_path)
+    tab, map_tab = open_map(root, editor, tmp_path, fixture_dir, "testmapf9.wad")
+    editor.open_map_3d(map_tab)
+    root.update()
+    view = collect(editor, Map3DTab)[0]
+    captured = {}
+    view.test_map = lambda: captured.setdefault("called", True)
+    view._on_key_press(key_event("F9"))
+    assert captured.get("called") is True
+
+    calls = []
+    start = map_tab.map.things[0]
+    view.test_map = lambda: calls.append(True)
+    map_tab.test_map_from_position = lambda x, y, angle=None: (
+        calls.append((x, y, angle))
+    )
+    view.test_map()
+    view.test_map = Map3DTab.test_map.__get__(view, Map3DTab)
+    view.test_map()
+    assert calls[-1] == (start.x, start.y, start.angle)
+    map_tab.map_undo.mark_saved()
+    tab.wad.undo.mark_saved()
+    close_tabs(editor)
+
+
+def test_udb_view_toggle_actions(root, tmp_path, fixture_dir) -> None:
+    editor = make_editor(root, tmp_path)
+    tab, map_tab = open_map(root, editor, tmp_path, fixture_dir, "viewtoggles.wad")
+    assert map_tab.always_show_vertices is True
+    map_tab.toggle_always_show_vertices()
+    assert map_tab.always_show_vertices is False
+    assert editor.prefs.get("map_always_show_vertices") is False
+    map_tab.toggle_always_show_vertices()
+    assert map_tab.always_show_vertices is True
+
+    assert map_tab.fixed_things_scale is False
+    map_tab.toggle_fixed_things_scale()
+    assert map_tab.fixed_things_scale is True
+    assert editor.prefs.get("map_fixed_things_scale") is True
+    map_tab.toggle_fixed_things_scale()
+    assert map_tab.fixed_things_scale is False
+    map_tab.map_undo.mark_saved()
+    tab.wad.undo.mark_saved()
+    close_tabs(editor)
+
+
+def test_udb_new_two_sided_draws_have_no_middle_textures(
+    root, tmp_path, fixture_dir
+) -> None:
+    editor = make_editor(root, tmp_path)
+    tab, map_tab = open_map(root, editor, tmp_path, fixture_dir, "cleanhalls.wad")
+    before = set(map_tab.map.linedefs)
+
+    map_tab._start_draw(64, 64, "rectangle")
+    map_tab._handle_draw_click(128, 128)
+    inner_lines = [line for line in map_tab.map.linedefs if line not in before]
+    assert inner_lines
+    for line in inner_lines:
+        assert line.back is not None
+        assert line.front.middle == "-"
+        assert line.back.middle == "-"
+
+    before = set(map_tab.map.linedefs)
+    map_tab._start_draw(80, 80, "grid")
+    map_tab._handle_draw_click(144, 144)
+    grid_lines = [line for line in map_tab.map.linedefs if line not in before]
+    assert grid_lines
+    for line in grid_lines:
+        if line.back is not None:
+            assert line.front.middle == "-"
+            assert line.back.middle == "-"
+        else:
+            assert line.front.middle == "STARTAN3"
     map_tab.map_undo.mark_saved()
     tab.wad.undo.mark_saved()
     close_tabs(editor)

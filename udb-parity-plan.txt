@@ -339,8 +339,8 @@ Acceptance:
     floor+41; clamp to ceiling-4. Retain previous look angles.
 [x] Camera sync OFF: use the 3D Mode Start thing (type 32000); write camera
     back to that thing on exit.
-[x] E/S/D/F = forward/left/back/right; Shift = 2x speed. Vertical move
-    actions are not bound or implemented.
+[x] E/S/D/F = forward/left/back/right; Shift = 2x speed. Move-camera-up/down
+    are implemented as bindable hold actions with no default keys.
 [x] Mouse look relative to screen delta with UDB sensitivity scaling; pitch
     clamped to +/-89 degrees; Invert Y preference is honoured.
 [x] Entering 3D captures the mouse (Tk local grab + Xlib hidden cursor and
@@ -348,7 +348,9 @@ Acceptance:
 [x] Free-fly camera only: no gravity toggle. E/D move along the full camera
     look axis (including pitch), so looking up/down changes altitude; movement
     has no floor/ceiling clamping or collision.
-[~] Orbit / unlock cursor / move camera to cursor actions: cursor unlock is W; orbit/move-at-cursor unbounded actions TODO.
+[x] Orbit / unlock cursor / move camera to cursor actions: capture toggles the
+    cursor lock; orbit (hold) and move-camera-to-cursor are bindable actions
+    with no default keys.
     by default).
 [x] Leaving visual mode with sync ON recenters 2D view on camera X/Y unless
     Ctrl held.
@@ -405,7 +407,7 @@ Acceptance:
 [x] Copy/paste properties: Ctrl+Shift+C / Ctrl+Alt+V / Ctrl+Shift+V.
 [x] Split-linedef and select-opposite visual actions implemented and exposed in
     the Map menu while a 3D tab is active (UDB leaves them unbound by default).
-[x] Test map from current position (Ctrl+F9) builds a temporary WAD with the moved player start, launches the game, and cleans up the temp file.
+[x] Test map from current position (Ctrl+F9) builds a temporary WAD with the moved player start, launches the game, and cleans up the temp file. F9 tests from the Player 1 start (UDB parity).
     restores start afterwards.
 
 Acceptance:
@@ -455,7 +457,8 @@ Global compound actions:
 [x] Map analysis/error check mode (F4) - basic checks.
 [!] Rotated/custom grid setup and grid alignment are deferred: the current grid is axis-aligned.
     reset grid; smart grid transform; Go To Coordinates (Ctrl+Shift+G).
-[~] Always-show-vertices/fixed-things-scale preferences exist; action bindings and UDMF comments TODO.
+[x] Always-show-vertices/fixed-things-scale preferences exist and now have
+    bindable toggle actions (no default keys). UDMF comments stay deferred.
 [x] Change map element index available from the Map menu.
 [~] Undo/redo remaps selection by element id; UDB auto-select-changed option TODO.
 
@@ -892,3 +895,11 @@ R8. Existing tests encode old behaviour (green sector fill, bracket direction,
             original parity design). Real X warp verification updates yaw and
             pitch; a regression test asserts no Xlib pointer grab is used.
             Suite: 177 passed, 1 optional-3D skip.
+2026-12-16  Continued visual parity: added bindable move-camera-up/down hold
+            actions, hold-to-orbit around the targeted surface, move-camera-to-
+            cursor, and F9 Test Map from the Player 1 start (Ctrl+F9 remains
+            test-from-camera). Added bindable 2D Always Show Vertices and Fixed
+            Things Scale toggles; the renderer now honors the always-show
+            preference. Regression tests cover vertical fly, orbit geometry,
+            move-to-cursor placement, F9 dispatch and the view toggles.
+            Suite: 181 passed, 1 optional-3D skip.

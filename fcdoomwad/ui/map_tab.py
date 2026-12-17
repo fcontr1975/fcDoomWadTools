@@ -246,6 +246,9 @@ class MapTab(ViewerTab):
         self.fixed_things_scale = bool(
             editor.prefs.get("map_fixed_things_scale", False)
         )
+        self.always_show_vertices = bool(
+            editor.prefs.get("map_always_show_vertices", True)
+        )
         self.view_mode = str(editor.prefs.get("map_view_mode", "normal"))
         self._flat_color_cache: Dict[Tuple[str, int, bool], str] = {}
         self._flat_tile_cache: Dict[Tuple, Image.Image] = {}
@@ -854,7 +857,8 @@ class MapTab(ViewerTab):
         self._render_linedefs(view_min_x, view_min_y, view_max_x, view_max_y)
         if self.show_things:
             self._render_things(view_min_x, view_min_y, view_max_x, view_max_y)
-        self._render_vertices(view_min_x, view_min_y, view_max_x, view_max_y)
+        if self.always_show_vertices or self.mode == "vertices":
+            self._render_vertices(view_min_x, view_min_y, view_max_x, view_max_y)
         self._render_selection_labels()
         self._render_edit_selection_overlay()
         self._render_drag_controller()
@@ -1931,6 +1935,34 @@ class MapTab(ViewerTab):
     def toggle_snap_geometry_action(self) -> None:
         self.snap_geom_var.set(not self.snap_geom_var.get())
         self._toggle_snap_geometry()
+
+    def toggle_always_show_vertices(self) -> None:
+        self.always_show_vertices = not self.always_show_vertices
+        self.editor.prefs.set(
+            "map_always_show_vertices", self.always_show_vertices
+        )
+        self.editor.set_status(
+            "Always show vertices is "
+            f"{'ON' if self.always_show_vertices else 'OFF'}"
+        )
+        self._render()
+
+    def toggle_fixed_things_scale(self) -> None:
+        self.fixed_things_scale = not self.fixed_things_scale
+        self.editor.prefs.set(
+            "map_fixed_things_scale", self.fixed_things_scale
+        )
+        self.editor.set_status(
+            "Fixed things scale is "
+            f"{'ON' if self.fixed_things_scale else 'OFF'}"
+        )
+        self._render()
+
+    @staticmethod
+    def _clear_two_sided_middles(line: MapLinedef) -> None:
+        if line.front is not None and line.back is not None:
+            line.front.middle = "-"
+            line.back.middle = "-"
 
     def _toggle_highlight(self) -> None:
         self.show_highlight = not self.show_highlight
@@ -4278,6 +4310,9 @@ class MapTab(ViewerTab):
                     if line not in sector.lines:
                         sector.lines.append(line)
         for line in set(horizontal.values()) | set(vertical.values()):
+            if line.front is not None and line.back is not None:
+                line.front.middle = "-"
+                line.back.middle = "-"
             ensure_front_sidedef(line)
             apply_sidedef_flags(line)
         self.draw_points.clear()
@@ -4326,18 +4361,21 @@ class MapTab(ViewerTab):
                 continue
             if line.front is not None and line.back is not None:
                 continue
-            side = self.map.new_sidedef(middle=DEFAULT_WALL, sector=sector)
             if line.v1 is start and line.v2 is end:
-                if line.front is None:
-                    line.front = side
-                elif line.back is None:
-                    line.back = side
+                goes_front = line.front is None
             else:
-                if line.back is None:
-                    line.back = side
-                elif line.front is None:
-                    line.front = side
+                goes_front = line.back is None
+            opposite = line.back if goes_front else line.front
+            side = self.map.new_sidedef(
+                middle="-" if opposite is not None else DEFAULT_WALL,
+                sector=sector,
+            )
+            if goes_front:
+                line.front = side
+            else:
+                line.back = side
             side.line = line
+            self._clear_two_sided_middles(line)
             if line not in sector.lines:
                 sector.lines.append(line)
             ensure_front_sidedef(line)
@@ -4425,14 +4463,23 @@ class MapTab(ViewerTab):
                     else:
                         target_side = existing_line.back
                     if target_side is None:
+                        opposite = (
+                            existing_line.back
+                            if interior_is_front
+                            else existing_line.front
+                        )
                         side = self.map.new_sidedef(
-                            middle=wall_texture, sector=sector
+                            middle=(
+                                "-" if opposite is not None else wall_texture
+                            ),
+                            sector=sector,
                         )
                         if interior_is_front:
                             existing_line.front = side
                         else:
                             existing_line.back = side
                         side.line = existing_line
+                        self._clear_two_sided_middles(existing_line)
                         if existing_line not in sector.lines:
                             sector.lines.append(existing_line)
                         apply_sidedef_flags(existing_line)
@@ -4476,10 +4523,10 @@ class MapTab(ViewerTab):
                 )
                 if enclosing_sector is not None:
                     front = self.map.new_sidedef(
-                        middle=wall_texture, sector=enclosing_sector
+                        middle="-", sector=enclosing_sector
                     )
                     back = self.map.new_sidedef(
-                        middle=wall_texture, sector=enclosing_sector
+                        middle="-", sector=enclosing_sector
                     )
                     line.front = front
                     line.back = back
@@ -4488,6 +4535,10 @@ class MapTab(ViewerTab):
                     if line not in enclosing_sector.lines:
                         enclosing_sector.lines.append(line)
                 apply_sidedef_flags(line)
+        for line in new_lines:
+            if line.front is not None and line.back is not None:
+                line.front.middle = "-"
+                line.back.middle = "-"
         clean_geometry(self.map)
         for line in self.map.linedefs:
             sync_two_sided_flag(line)
@@ -5261,7 +5312,8 @@ class MapTab(ViewerTab):
             topology_changed = False
             if interior_side is None:
                 interior_side = self.map.new_sidedef(
-                    middle=DEFAULT_WALL, sector=sector
+                    middle="-" if exterior_side is not None else DEFAULT_WALL,
+                    sector=sector,
                 )
                 if interior_is_front:
                     line.front = interior_side
@@ -5275,7 +5327,7 @@ class MapTab(ViewerTab):
                 sector.lines.append(line)
             if replace_sector is not None and exterior_side is None:
                 exterior_side = self.map.new_sidedef(
-                    middle=DEFAULT_WALL, sector=replace_sector
+                    middle="-", sector=replace_sector
                 )
                 if interior_is_front:
                     line.back = exterior_side
@@ -5286,6 +5338,7 @@ class MapTab(ViewerTab):
                     replace_sector.lines.append(line)
                 topology_changed = True
             if topology_changed:
+                self._clear_two_sided_middles(line)
                 ensure_front_sidedef(line)
                 apply_sidedef_flags(line)
 

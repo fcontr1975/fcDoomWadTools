@@ -1821,6 +1821,17 @@ PROGRESS LOG
             Initialized a git repository and committed the surviving baseline
             before repairs. Full pytest suite: 175 passed, 1 skipped (optional
             3D backend). Manual UDB/GLX/source-port QA remains open.
+2026-12-16  Continued UDB visual parity: bindable move-camera-up/down hold
+            actions, hold-to-orbit around the cursor target, move-camera-to-
+            cursor, F9 Test Map from the Player 1 start, and bindable 2D
+            Always Show Vertices / Fixed Things Scale toggles (the renderer now
+            honors the always-show preference). Regression tests cover vertical
+            fly, orbit, move-to-cursor, F9 dispatch and the view toggles.
+2026-12-16  Applied an opinionated 2D drawing default from user feedback: new
+            two-sided lines have no middle textures, while new single-sided
+            walls keep the current wall texture. Covers line chains, closed
+            shapes, grid drawing and make-sector-on-face. Suite: 182 passed,
+            1 optional-3D skip.
 2026-12-16  Fixed 3D visual-mode mouse look. MouseCapture was issuing its own
             XGrabPointer from a separate Xlib connection, which diverted pointer
             motion away from Tk. Capture now follows the documented design: Tk

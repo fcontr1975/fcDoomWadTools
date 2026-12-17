@@ -1,13 +1,14 @@
 ================================================================================
 FCDOOMWADTOOLS - KEYBOARD SHORTCUT HELP
 ================================================================================
-Last updated: 2026-12-16
+Last updated: 2026-12-16 (3D navigation additions)
 
 Status legend
   [OK]     Implemented and bound in the current build.
   [PLAN]   Planned, mentioned by a plan, or present in UDB but not bound in
            this build yet.
   [MENU]   Implemented, but only reachable from a menu (no default key).
+  [BIND]   Implemented and bindable in Preferences, but no default key.
   [UDMF]   Planned UDB action that is only meaningful for UDMF/Hexen maps.
   [N/A]    Not applicable to Doom binary maps.
 Notes
@@ -236,6 +237,7 @@ DIALOGS AND PROPERTY FIELDS
   [OK]   Escape              Current saved profile: capture/release mouse.
   [OK]   Shift               Hold for double movement speed.
   [OK]   Ctrl+Shift+G        Go To Coordinates dialog; moves the camera.
+  [OK]   F9                  Test map from the Player 1 start.
   [OK]   H                   Toggle hover highlight.
   [OK]   B                   Toggle full brightness.
   [OK]   T                   Cycle thing visibility OFF / SPRITE ONLY / ON.
@@ -243,9 +245,9 @@ DIALOGS AND PROPERTY FIELDS
   [OK]   Ctrl+Z / Ctrl+Y     Undo/redo map edits and keep the camera.
   Note: There is no keyboard exit from the 3D tab; use the "2D Map" toolbar
         button. W toggles mouse capture/release while staying in 3D.
-  [PLAN] Vertical fly keys    Up/down movement is not bound yet.
-  [PLAN] Orbit/move-to-cursor Camera orbit and move-camera-to-cursor actions
-                             are planned but have no default keys.
+  [BIND] Vertical fly         Move camera up/down; bind in Preferences.
+  [BIND] Orbit                Hold to orbit the camera around the cursor target.
+  [BIND] Move camera to cursor  Place the camera near the aimed surface.
 
 ================================================================================
 3D VISUAL MODE - SELECTION AND TARGETING
@@ -328,18 +330,17 @@ DIALOGS AND PROPERTY FIELDS
 ================================================================================
 3D VISUAL MODE - TEST AND TOOLS
 ================================================================================
+  [OK]   F9                  Test map from the Player 1 start.
   [OK]   Ctrl+F9             Test map from the current camera position using a
                              temporary WAD.
-  [PLAN] F9                 UDB's visual-mode Test Map action is not bound in
-                             the 3D canvas; use Ctrl+F9 here.
   [MENU] Split Linedef (Visual Mode)          Map menu action; no default key.
   [MENU] Select Opposite Surfaces (Visual Mode)  Map menu action; no default key.
 
 ================================================================================
-MAP MENU ACTIONS WITH NO DEFAULT KEY
+IMPLEMENTED ACTIONS WITH NO DEFAULT KEY
 ================================================================================
-  These are implemented but currently only reached through the Map menu (or
-  toolbar); they are not missing shortcuts unless a future plan assigns one.
+  These are implemented and can be assigned in File > Preferences > Keyboard
+  Shortcuts. Menu/toolbar actions are also listed here for completeness.
 
   2D:
     Make Sector Mode (click inside)
@@ -357,8 +358,13 @@ MAP MENU ACTIONS WITH NO DEFAULT KEY
     Flip Selection Vertically
     Curve Linedefs (also Shift+C)
     Make Door (also Shift+D)
+    Toggle Always Show Vertices
+    Toggle Fixed Things Scale
 
   3D:
+    Move camera up / Move camera down
+    Orbit around cursor target (hold)
+    Move camera to cursor
     Split Linedef (Visual Mode)
     Select Opposite Surfaces (Visual Mode)
 
@@ -381,9 +387,6 @@ PLANNED OR UDB-ONLY SHORTCUTS NOT ACTIVE HERE
   [PLAN] Ctrl+Shift+V          Paste properties with options.
   [PLAN] Insert (Vertices)     UDB inserts a vertex/splits a line; here Insert
                                starts Draw Lines outside Things mode.
-  [PLAN] F9 (3D)               Test map from the current view.
-  [PLAN] Arrow/vertical keys   Unbound vertical fly movement.
-  [PLAN] Orbit/move-to-cursor  Unbound camera actions.
   [UDMF] Alt+S                 Slope surfaces.
   [UDMF] Ctrl+M                Match brightness.
   [UDMF] Ctrl+Shift+R          Reset local texture transforms.
@@ -395,8 +398,8 @@ PLANNED OR UDB-ONLY SHORTCUTS NOT ACTIVE HERE
 ================================================================================
 KNOWN UDB DEFAULT DIFFERENCES / COLLISIONS
 ================================================================================
-  - UDB F9 = Test Map. Here 2D F9 = Run .WAD, and Ctrl+F9 = Test From
-    Position. In 3D only Ctrl+F9 is bound.
+  - UDB F9 = Test Map. Here 2D F9 = Run .WAD. In 3D, F9 tests from the
+    Player 1 start and Ctrl+F9 tests from the current camera position.
   - UDB F5 = Preferences. Here Preferences is Ctrl+,.
   - UDB F2 = Map Options in the map editor. Here F2 renames the selected lump
     in a WAD tab and does nothing on the map canvas.

@@ -62,6 +62,16 @@ HIGHLIGHT_RGB = (1.0, 0.67, 0.0)
 SELECTION_RGB = (1.0, 0.25, 0.0)
 PITCH_LIMIT = 1.5533430342749532  # 89 degrees
 MOUSE_LOOK_SCALE = 0.002
+MOVE_CAMERA_RATIO = 0.25
+VISUAL_HOLD_ACTIONS = {
+    "visual.forward": "w",
+    "visual.backward": "s",
+    "visual.strafe_left": "a",
+    "visual.strafe_right": "d",
+    "visual.move_up": "moveup",
+    "visual.move_down": "movedown",
+    "visual.orbit": "orbit",
+}
 
 
 def _snap_int(value: int, grid: int) -> int:
@@ -156,6 +166,8 @@ class Map3DTab(ViewerTab):
         self.keys = set()
         self._bound_movement_keys: Dict[str, str] = {}
         self._last_mouse: Optional[Tuple[int, int]] = None
+        self._orbit_center: Optional[Tuple[float, float, float]] = None
+        self._orbit_radius = 0.0
         self.mouse_capture = MouseCapture()
         self._capture_active = False
         self._capture_desired = True
@@ -985,6 +997,7 @@ class Map3DTab(ViewerTab):
             speed *= 2.0
         forward = 0.0
         strafe = 0.0
+        vertical = 0.0
         if "w" in self.keys:
             forward += 1.0
         if "s" in self.keys:
@@ -993,11 +1006,15 @@ class Map3DTab(ViewerTab):
             strafe += 1.0
         if "a" in self.keys:
             strafe -= 1.0
+        if "moveup" in self.keys:
+            vertical += 1.0
+        if "movedown" in self.keys:
+            vertical -= 1.0
         direction = self._camera_direction()
         right = (math.sin(self.yaw), -math.cos(self.yaw), 0.0)
         dx = (direction[0] * forward + right[0] * strafe) * speed
         dy = (direction[1] * forward + right[1] * strafe) * speed
-        dz = direction[2] * forward * speed
+        dz = (direction[2] * forward + vertical) * speed
         if dx or dy or dz:
             self.camera_x += dx
             self.camera_y += dy
@@ -2102,20 +2119,14 @@ class Map3DTab(ViewerTab):
                 self._move_texture(0, -step)
                 self._move_things(-1, 0, int(self.map_tab.grid_size))
             return "break"
-        movement_axes = {
-            "visual.forward": "w",
-            "visual.backward": "s",
-            "visual.strafe_left": "a",
-            "visual.strafe_right": "d",
-        }
         physical_key = key.lower() if len(key) == 1 else key
         stored_key = (
-            movement_axes.get(action.action_id, physical_key)
+            VISUAL_HOLD_ACTIONS.get(action.action_id, physical_key)
             if action is not None
             else physical_key
         )
         self.keys.add(stored_key)
-        if action is not None and action.action_id in movement_axes:
+        if action is not None and action.action_id in VISUAL_HOLD_ACTIONS:
             self._bound_movement_keys[original_key] = stored_key
         return "break"
 
@@ -2123,13 +2134,78 @@ class Map3DTab(ViewerTab):
         original_key = str(event.keysym).lower()
         mapped_key = self._bound_movement_keys.pop(original_key, None)
         if mapped_key is None:
-            _action, translated = self.editor.keybindings.translate_event(
+            action, translated = self.editor.keybindings.translate_event(
                 event, "visual3d"
             )
-            key = translated.keysym if translated is not None else event.keysym
-            mapped_key = key.lower() if len(key) == 1 else key
+            if action is not None and action.action_id in VISUAL_HOLD_ACTIONS:
+                mapped_key = VISUAL_HOLD_ACTIONS[action.action_id]
+            else:
+                key = translated.keysym if translated is not None else event.keysym
+                mapped_key = key.lower() if len(key) == 1 else key
         self.keys.discard(mapped_key)
+        if mapped_key == "orbit":
+            self._orbit_center = None
+            self._orbit_radius = 0.0
         return "break"
+
+    def _aim_pick_point(self) -> Optional[Tuple[float, float, float]]:
+        if self.pick_scene is None:
+            return None
+        allowed = (
+            None
+            if self.show_things
+            else {"floor", "ceiling", "upper", "lower", "middle"}
+        )
+        result = self.pick_scene.pick(
+            (self.camera_x, self.camera_y, self.camera_z),
+            self._aim_direction(),
+            self.view_distance * 0.98,
+            allowed,
+        )
+        if result.surface is None:
+            return None
+        if (
+            result.surface.kind == "thing"
+            and result.surface.thing is not None
+            and not self.map_tab._thing_visible(result.surface.thing)
+        ):
+            return None
+        return result.point
+
+    def move_camera_to_cursor(self) -> None:
+        point = self._aim_pick_point()
+        if point is None:
+            self.editor.set_status("Move camera to cursor: no target")
+            return
+        dx = self.camera_x - point[0]
+        dy = self.camera_y - point[1]
+        dz = self.camera_z - point[2]
+        self.camera_x = point[0] + dx * MOVE_CAMERA_RATIO
+        self.camera_y = point[1] + dy * MOVE_CAMERA_RATIO
+        self.camera_z = point[2] + dz * MOVE_CAMERA_RATIO
+        self._update_target()
+        self.editor.set_status(
+            "Moved camera near "
+            f"({self.camera_x:.0f}, {self.camera_y:.0f}, {self.camera_z:.0f})"
+        )
+
+    def test_map(self) -> None:
+        self._capture_desired = False
+        self._release_mouse()
+        start = next(
+            (thing for thing in self.map.things if thing.type == 1),
+            None,
+        )
+        if start is not None:
+            self.map_tab.test_map_from_position(
+                start.x, start.y, start.angle
+            )
+        else:
+            self.map_tab.test_map_from_position(
+                self.camera_x,
+                self.camera_y,
+                int(round(math.degrees(self.yaw))) % 360,
+            )
 
     def _apply_look_delta(self, dx: float, dy: float) -> None:
         scale = 0.0001 * self.mouse_sens_x * self.mouse_speed * 0.01
@@ -2153,7 +2229,32 @@ class Map3DTab(ViewerTab):
             dx = event.x - cx
             dy = event.y - cy
             if abs(dx) > 0.01 or abs(dy) > 0.01:
-                self._apply_look_delta(dx, dy)
+                if "orbit" in self.keys:
+                    if self._orbit_center is None:
+                        self._orbit_center = self._aim_pick_point()
+                        if self._orbit_center is not None:
+                            self._orbit_radius = math.sqrt(
+                                (self.camera_x - self._orbit_center[0]) ** 2
+                                + (self.camera_y - self._orbit_center[1]) ** 2
+                                + (self.camera_z - self._orbit_center[2]) ** 2
+                            )
+                    if self._orbit_center is not None:
+                        self._apply_look_delta(dx, dy)
+                        direction = self._camera_direction()
+                        self.camera_x = (
+                            self._orbit_center[0]
+                            - direction[0] * self._orbit_radius
+                        )
+                        self.camera_y = (
+                            self._orbit_center[1]
+                            - direction[1] * self._orbit_radius
+                        )
+                        self.camera_z = (
+                            self._orbit_center[2]
+                            - direction[2] * self._orbit_radius
+                        )
+                else:
+                    self._apply_look_delta(dx, dy)
                 self.mouse_capture.warp_to_center(width, height)
             self._last_mouse = (int(cx), int(cy))
         return "break"
@@ -2208,6 +2309,8 @@ class Map3DTab(ViewerTab):
             self.mouse_capture.release()
             self._capture_active = False
             self._pointer_inside = True
+        self._orbit_center = None
+        self._orbit_radius = 0.0
         try:
             if self.grab_current() is self.canvas:
                 self.canvas.grab_release()
