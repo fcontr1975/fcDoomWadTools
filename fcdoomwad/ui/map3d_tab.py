@@ -210,7 +210,7 @@ class Map3DTab(ViewerTab):
         self._sync_selection_from_map()
         self._spawn_camera()
         map_tab.add_map_listener(self._on_map_changed)
-        self.bind("<Map>", lambda _event: self.after(30, self._try_capture))
+        self.bind("<Map>", self._on_tab_shown)
         self.bind("<Unmap>", lambda _event: self._release_mouse())
         try:
             self.winfo_toplevel().bind(
@@ -223,6 +223,17 @@ class Map3DTab(ViewerTab):
             pass
         self.after_idle(self._tick)
         self.after(50, self._try_capture)
+
+    def auto_capture_mouse(self) -> None:
+        """Request fly-mode mouse capture for this 3D tab."""
+        if not self._running or not self.winfo_exists():
+            return
+        self._capture_desired = True
+        self.after(30, self._try_capture)
+
+    def _on_tab_shown(self, _event=None) -> None:
+        """Auto-capture the mouse whenever this 3D tab becomes visible."""
+        self.auto_capture_mouse()
 
     def _create_renderer(self) -> None:
         if self._renderer is not None:
@@ -1664,12 +1675,26 @@ class Map3DTab(ViewerTab):
             elif surface.line is not None:
                 selected.add(surface.line)
         if selected:
+            was_fly = self._capture_desired or self._capture_active
             self._capture_desired = False
             self._release_mouse()
             self.map_tab.selected = selected
             self.map_tab.selection_order = list(selected)
             self.map_tab._populate_properties()
+            keep_resume = was_fly or (
+                self.map_tab._props_dialog is not None
+                and self.map_tab.on_property_dialog_closed is not None
+            )
+            self.map_tab.on_property_dialog_closed = (
+                self._resume_fly_after_properties if keep_resume else None
+            )
             self.map_tab.open_property_dialog()
+
+    def _resume_fly_after_properties(self) -> None:
+        if not self.winfo_exists():
+            return
+        self._capture_desired = True
+        self.after(100, self._try_capture)
 
     def _texture_width(self, name: str) -> int:
         key = texture_name(name).upper()
@@ -1916,13 +1941,13 @@ class Map3DTab(ViewerTab):
             event, "visual3d"
         )
         if action is None:
+            if self.editor.keybindings.is_unbound_default(event, "visual3d"):
+                return "break"
             global_action = self.editor.keybindings.action_for_event(
                 event, "global"
             )
             if global_action is not None:
                 self.editor.invoke_key_action(global_action)
-                return "break"
-            if self.editor.keybindings.is_unbound_default(event, "visual3d"):
                 return "break"
         elif action.handler is not None:
             self.editor.invoke_key_action(action, self)

@@ -21,14 +21,18 @@ roadmap and current status.
     image viewer with zoom, pan, tiling, palette selection and PNG export.
   - Text lumps (DEHACKED, MAPINFO, ACS, DECORATE, README, etc.) open in an
     editable text tab with save-back into the WAD.
-  - PLAYPAL/palette lumps open in a palette editor (edit colors, import/export
-    PAL, save back to the WAD).
+  - PLAYPAL/palette lumps open in a palette editor (edit colors, save back to
+    the WAD; import raw/JASC/GIMP/CSV/palette-image files and export raw, PNG,
+    CSV, JASC or GIMP palettes).
   - Doom binary maps open in a 2D map editor.
   - Unknown/binary lumps open in a read-only hex viewer.
 - Texture/flat/sprite browser with thumbnails, sourced from the current WAD and
   an optional base IWAD.
-- Run .WAD button in the lump view launches the configured Doom executable with
+- Run Wad button in the lump view launches the configured Doom executable with
   the base IWAD, resource WADs and the current WAD loaded.
+- The lump filter bar contains only the filter, type selector, count and Run Wad
+  button. Entry commands live in the Wad menu, which is shared by the menu bar
+  and the lump right-click menu. The Map menu appears only while editing a map.
 - Visual wall-texture and flat choosers with thumbnails and filtering. Map
   properties show a preview and name for each selected texture/flat; click the
   preview or the texture name to open the full visual chooser. Generated
@@ -39,9 +43,20 @@ roadmap and current status.
   - Drag-reorder lumps and map groups in the list.
   - Create, import, export, rename and delete lumps.
   - Import selected lumps from another WAD.
+  - Import a directory tree as lumps (flattened into the WAD).
+  - Import Doom patches/flats and PNG/BMP/GIF/JPEG/TGA/PCX/TIFF/WebP images as
+    Doom patches/sprites, flats, indexed/truecolour PNGs or alpha-map PNGs,
+    with source/converted previews, palette, dithering, alpha-threshold or
+    colour-key transparency, offsets and flat size. PNG grAb offsets and alPh
+    chunks are read and written. Batch files are supported.
+  - Convert selected existing graphics in place with the same dialog, or
+    replace selected entry data from a file while preserving patch/PNG offsets.
+  - Convert WAV sounds to Doom DMX sound entries and back (8-bit mono downmix,
+    A-law/mu-law input, optional DMX padding).
+  - Register imported Doom patches as wall textures: Wad > Textures offers
+    "Create Wall Texture from Selected Patches" (adds PNAMES and TEXTURE1
+    entries in one undoable edit) and "Add Selected Patches to PNAMES".
   - Create a new empty map group.
-  - Import PNG/BMP/GIF/JPEG images as Doom patches or flats with palette,
-    dithering, alpha and offset options.
   - Undo/redo with save-point dirty tracking.
 - Safe saving:
   - Atomic writes with optional `.bak` backups.
@@ -81,9 +96,6 @@ roadmap and current status.
   - Map > Cleanup Loose Geometry merges coincident vertices and compatible
     duplicate linedefs, splits at intersections, repairs references and removes
     unreferenced vertices as one undoable edit.
-  - Map > Cleanup Loose Geometry merges coincident linedefs/vertices, splits
-    overlaps at vertices/intersections, repairs references and removes
-    unreferenced vertices as one undoable edit.
   - Per-map undo/redo, save map into the WAD, map validation on write.
   - Optional external node builder integration (ZDBSP/ZenNode style) through
     Preferences.
@@ -101,11 +113,14 @@ roadmap and current status.
   - The 2D and 3D views stay synchronized: map edits, property changes, adds,
     deletes and undo/redo rebuild the 3D geometry immediately without resetting
     the camera.
+  - Switching to a 3D tab captures the mouse. Editing a surface opens the
+    properties window; closing it returns to the mode you were in (fly or
+    released).
 - Preferences dialog for base IWAD, extra resource WADs, Doom game executable
   and command-line arguments, grid/thumbnail sizes, backup behavior, undo depth
   and node builder configuration.
-- Command-line companion for inspection, validation, lump extraction/import and
-  map summaries.
+- Command-line companion for inspection, validation, lump extraction/import
+  (including patch/flat/PNG/Doom-sound conversion) and map summaries.
 
 ## Installation
 
@@ -155,6 +170,9 @@ python3 fcdoomwadtool.py validate mymod.wad
 python3 fcdoomwadtool.py map-info mymod.wad MAP01
 python3 fcdoomwadtool.py extract mymod.wad MAP01 map01.lmp
 python3 fcdoomwadtool.py add mymod.wad newlump.png NEWLUMP
+python3 fcdoomwadtool.py add mymod.wad sprite.png --convert patch --offset 8 40
+python3 fcdoomwadtool.py add mymod.wad flat.png --convert flat --flat-size 64 64
+python3 fcdoomwadtool.py add mymod.wad shot.wav --convert doom-sound
 python3 fcdoomwadtool.py create empty.wad
 ```
 
@@ -178,8 +196,11 @@ The complete list, including planned/unbound UDB parity actions, is in
 Map editor (UDB-style defaults; see `udb-parity-plan.txt`):
 
 Keyboard actions can be rebound for the application, 2D editor, and 3D visual
-mode in File > Preferences > Keyboard Shortcuts. Reset to Defaults restores
-UDB bindings; this workspace's saved profile uses WASD for 3D movement.
+mode in File > Preferences > Keyboard Shortcuts. Actions with the same meaning
+in both map views (clear selection, highlight, full brightness, undo/redo,
+copy/paste properties, go to coordinates, test from position) share one
+binding. Reset to Defaults restores UDB bindings; this workspace's saved
+profile uses WASD for 3D movement.
 
 | Input | Action |
 | --- | --- |
@@ -253,9 +274,9 @@ camera to the cursor. The 2D Always Show Vertices and Fixed Things Scale
 toggles are bindable there as well.
 
 Use the "2D Map" toolbar button to return to the 2D editor. The mouse is
-captured automatically when entering 3D mode; press Escape to release/capture
-it. Rebind actions in Preferences > Keyboard Shortcuts; Reset to Defaults
-restores the UDB-based bindings.
+captured automatically when entering or switching to 3D mode; press Escape
+to release or capture it. Rebind actions in Preferences > Keyboard Shortcuts;
+Reset to Defaults restores the UDB-based bindings.
 
 ## Limitations
 

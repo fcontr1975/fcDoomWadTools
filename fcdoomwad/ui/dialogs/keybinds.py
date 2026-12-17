@@ -6,11 +6,14 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from ..actions import (
+    GROUP_CANONICAL,
+    GROUP_MEMBERS,
     KEY_ACTIONS,
     KeyAction,
     chord_from_event,
     display_chord,
     normalize_chord,
+    resolve_binding,
 )
 
 
@@ -95,18 +98,39 @@ class KeybindsDialog(tk.Toplevel):
         self.grab_set()
 
     def _binding_for(self, action: KeyAction) -> str:
-        return self._overrides.get(action.action_id, action.default or "")
+        return resolve_binding(action, self._overrides)
+
+    def _group_context_label(self, action: KeyAction) -> str:
+        if not action.group:
+            return _CONTEXT_LABELS[action.context]
+        labels = []
+        for member in GROUP_MEMBERS[action.group]:
+            label = _CONTEXT_LABELS[member.context]
+            if label not in labels:
+                labels.append(label)
+        return " / ".join(labels)
 
     def _populate(self) -> None:
         self.tree.delete(*self.tree.get_children())
+        seen_groups = set()
         for action in KEY_ACTIONS:
+            if action.group:
+                if action.group in seen_groups:
+                    continue
+                seen_groups.add(action.group)
+                canonical = GROUP_CANONICAL[action.group]
+                row_id = canonical.action_id
+                label = canonical.label
+            else:
+                row_id = action.action_id
+                label = action.label
             self.tree.insert(
                 "",
                 tk.END,
-                iid=action.action_id,
-                text=action.label,
+                iid=row_id,
+                text=label,
                 values=(
-                    _CONTEXT_LABELS[action.context],
+                    self._group_context_label(action),
                     display_chord(self._binding_for(action)),
                 ),
             )
@@ -121,11 +145,43 @@ class KeybindsDialog(tk.Toplevel):
             None,
         )
 
+    def _conflicts_for(self, action: KeyAction) -> list[KeyAction]:
+        chord = self._binding_for(action)
+        if not chord:
+            return []
+        contexts = (
+            {member.context for member in GROUP_MEMBERS[action.group]}
+            if action.group
+            else {action.context}
+        )
+        conflicts = []
+        for other in KEY_ACTIONS:
+            if other.action_id == action.action_id:
+                continue
+            if action.group and other.group == action.group:
+                continue
+            if other.context not in contexts:
+                continue
+            if self._binding_for(other) == chord:
+                conflicts.append(other)
+        return conflicts
+
     def _update_selection(self, _event=None) -> None:
         action = self._selected_action()
-        self.hint_var.set(
-            f"Selected: {action.label}" if action is not None else ""
-        )
+        if action is None:
+            self.hint_var.set("")
+            return
+        hint = f"Selected: {action.label}"
+        conflicts = self._conflicts_for(action)
+        if conflicts:
+            other = conflicts[0]
+            hint += (
+                f"  |  {display_chord(self._binding_for(action))} is also "
+                f"assigned to {other.label} "
+                f"({_CONTEXT_LABELS[other.context]}); shared 2D/3D actions "
+                "take precedence."
+            )
+        self.hint_var.set(hint)
 
     def _start_capture(self, _event=None) -> str:
         action = self._selected_action()
@@ -148,10 +204,17 @@ class KeybindsDialog(tk.Toplevel):
             for action in KEY_ACTIONS
             if action.action_id == self._capture_action_id
         )
+        contexts = (
+            {member.context for member in GROUP_MEMBERS[action.group]}
+            if action.group
+            else {action.context}
+        )
         for other in KEY_ACTIONS:
             if other.action_id == action.action_id:
                 continue
-            if other.context != action.context:
+            if action.group and other.group == action.group:
+                continue
+            if other.context not in contexts:
                 continue
             if normalize_chord(self._binding_for(other)) != chord:
                 continue
@@ -162,10 +225,19 @@ class KeybindsDialog(tk.Toplevel):
                 parent=self,
             )
             return "break"
-        self._overrides[action.action_id] = chord
+        if action.group:
+            canonical = GROUP_CANONICAL[action.group]
+            self._overrides[canonical.action_id] = chord
+            for member in GROUP_MEMBERS[action.group]:
+                if member.action_id != canonical.action_id:
+                    self._overrides.pop(member.action_id, None)
+            row_id = canonical.action_id
+        else:
+            self._overrides[action.action_id] = chord
+            row_id = action.action_id
         self._capture_action_id = None
         self._populate()
-        self.tree.selection_set(action.action_id)
+        self.tree.selection_set(row_id)
         self.hint_var.set(f"{action.label}: {display_chord(chord)}")
         return "break"
 
@@ -173,9 +245,18 @@ class KeybindsDialog(tk.Toplevel):
         action = self._selected_action()
         if action is None:
             return
-        self._overrides[action.action_id] = ""
+        if action.group:
+            canonical = GROUP_CANONICAL[action.group]
+            self._overrides[canonical.action_id] = ""
+            for member in GROUP_MEMBERS[action.group]:
+                if member.action_id != canonical.action_id:
+                    self._overrides.pop(member.action_id, None)
+            row_id = canonical.action_id
+        else:
+            self._overrides[action.action_id] = ""
+            row_id = action.action_id
         self._populate()
-        self.tree.selection_set(action.action_id)
+        self.tree.selection_set(row_id)
         self.hint_var.set(f"{action.label} is unbound.")
 
     def _reset_defaults(self) -> None:
@@ -184,7 +265,28 @@ class KeybindsDialog(tk.Toplevel):
         self._populate()
         self.hint_var.set("Default shortcuts restored. Save to apply them.")
 
+    def _clean_overrides(self) -> dict:
+        cleaned = dict(self._overrides)
+        for group, members in GROUP_MEMBERS.items():
+            canonical = GROUP_CANONICAL[group].action_id
+            if canonical in cleaned:
+                for member in members:
+                    if member.action_id != canonical:
+                        cleaned.pop(member.action_id, None)
+                continue
+            legacy = None
+            for member in members:
+                if member.action_id in cleaned:
+                    legacy = cleaned[member.action_id]
+                    break
+            for member in members:
+                cleaned.pop(member.action_id, None)
+            if legacy is not None:
+                cleaned[canonical] = legacy
+        return cleaned
+
     def _save(self) -> None:
+        self._overrides = self._clean_overrides()
         self.prefs.set("keybinds", self._overrides)
         self.prefs.save()
         for tab in self.editor.tabs_by_id.values():

@@ -3,6 +3,7 @@ from __future__ import annotations
 import shutil
 import time
 import tkinter as tk
+import wave
 from types import SimpleNamespace
 
 import pytest
@@ -998,3 +999,348 @@ def test_map_tab_open_edit_undo(root, tmp_path, fixture_dir) -> None:
     tab.wad.undo.mark_saved()
     for tab_id in list(editor.tabs_by_id):
         editor.close_tab(tab_id)
+
+
+@pytest.mark.ui
+def test_gfx_import_dialog_converts_and_previews(root, tmp_path, fixture_dir) -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    from fcdoomwad.core.gfx.importing import (
+        PNG,
+        TARGET_LABELS,
+        TRANSPARENCY_ALPHA,
+        TRANSPARENCY_LABELS,
+        load_source_image,
+    )
+    from fcdoomwad.core.palette import PaletteSet
+    from fcdoomwad.ui.dialogs.gfx_import import GfxImportDialog, GfxImportItem
+
+    palettes = PaletteSet.from_playpal((fixture_dir / "playpal.lmp").read_bytes())
+    image = Image.new("RGBA", (8, 8), palettes.palette(0)[20] + (255,))
+    image.putpixel((0, 0), palettes.palette(0)[21] + (0,))
+    output = BytesIO()
+    image.save(output, format="PNG")
+    source = load_source_image(output.getvalue(), palettes)
+    prefs = Preferences(tmp_path / "options.cfg")
+    dialog = GfxImportDialog(
+        root,
+        prefs,
+        [GfxImportItem("IMPTEST", source, "IMPTEST.png")],
+        palettes,
+    )
+    root.update()
+    dialog._update_preview()
+    assert dialog._source_photo is not None
+    assert dialog._target_photo is not None
+    dialog.target_var.set(TARGET_LABELS[PNG])
+    dialog.transparency_var.set(
+        TRANSPARENCY_LABELS[TRANSPARENCY_ALPHA]
+    )
+    dialog._accept()
+    assert dialog.result
+    assert dialog.result[0].name == "IMPTEST"
+    assert dialog.result[0].data.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+@pytest.mark.ui
+def test_wad_import_naming_and_sound_conversion(root, tmp_path, fixture_dir) -> None:
+    from fcdoomwad.core.audio import is_doom_sound, is_wav
+
+    editor = make_editor(root, tmp_path)
+    source = tmp_path / "assets.wad"
+    shutil.copy(fixture_dir / "minimal_pwad.wad", source)
+    tab = editor.open_wad(source)
+
+    long_name = tmp_path / "averylongname.txt"
+    long_name.write_bytes(b"hello")
+    tab.import_paths([str(long_name)])
+    imported = tab.wad.lumps[-1]
+    assert imported.name == "AVERYLON"
+
+    wav_path = tmp_path / "SOUND.wav"
+    with wave.open(str(wav_path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(1)
+        handle.setframerate(11025)
+        handle.writeframes(bytes(range(64)))
+    tab.import_paths([str(wav_path)])
+    sound_index = len(tab.wad.lumps) - 1
+    assert is_wav(tab.wad.lumps[sound_index].data)
+    tab._set_selection({sound_index})
+    import tkinter.messagebox as _messagebox
+
+    original_ask = _messagebox.askyesno
+    _messagebox.askyesno = lambda *args, **kwargs: True
+    try:
+        tab.convert_wav_to_doom_sound()
+    finally:
+        _messagebox.askyesno = original_ask
+    assert is_doom_sound(tab.wad.lumps[sound_index].data)
+    tab.wad.undo.mark_saved()
+    for tab_id in list(editor.tabs_by_id):
+        editor.close_tab(tab_id)
+
+
+def _menu_labels(menu: tk.Menu) -> list[str]:
+    labels = []
+    end = menu.index("end")
+    if end is None:
+        return labels
+    for index in range(int(end) + 1):
+        kind = menu.type(index)
+        if kind in ("separator", "tearoff"):
+            labels.append(kind)
+        else:
+            try:
+                labels.append(str(menu.entrycget(index, "label")))
+            except tk.TclError:
+                labels.append(kind)
+    return labels
+
+
+@pytest.mark.ui
+def test_map_menu_only_appears_for_map_tabs(root, tmp_path, fixture_dir) -> None:
+    editor = make_editor(root, tmp_path)
+    source = tmp_path / "menus.wad"
+    shutil.copy(fixture_dir / "minimal_pwad.wad", source)
+    labels = _menu_labels(editor.menu_bar)
+    assert "Map" not in labels
+    assert "Wad" in labels
+    assert "WAD" not in labels
+    tab = editor.open_wad(source)
+    root.update()
+    assert "Map" not in _menu_labels(editor.menu_bar)
+    editor.open_lump(tab, tab.wad.find_lump("MAP01"))
+    root.update()
+    assert _menu_labels(editor.menu_bar) == ["File", "Edit", "Map", "Wad", "Help"]
+    editor.notebook.select(str(tab))
+    root.update()
+    assert _menu_labels(editor.menu_bar) == ["File", "Edit", "Wad", "Help"]
+    tab.wad.undo.mark_saved()
+    for tab_id in list(editor.tabs_by_id):
+        editor.close_tab(tab_id)
+    root.update()
+    assert "Map" not in _menu_labels(editor.menu_bar)
+
+
+@pytest.mark.ui
+def test_lump_context_wad_section_matches_menubar_wad_menu(root, tmp_path, fixture_dir) -> None:
+    from tkinter import ttk
+
+    editor = make_editor(root, tmp_path)
+    source = tmp_path / "context.wad"
+    shutil.copy(fixture_dir / "minimal_pwad.wad", source)
+    tab = editor.open_wad(source)
+    root.update()
+    buttons = [
+        child
+        for child in tab.toolbar.winfo_children()
+        if isinstance(child, ttk.Button)
+    ]
+    assert [str(button.cget("text")) for button in buttons] == ["Run Wad"]
+    context_labels = _menu_labels(tab._context_menu)
+    assert "Browse Textures..." in context_labels
+    start = context_labels.index("Browse Textures...")
+    assert context_labels[start:] == _menu_labels(editor.wad_menu)
+    tab.wad.undo.mark_saved()
+    for tab_id in list(editor.tabs_by_id):
+        editor.close_tab(tab_id)
+
+
+@pytest.mark.ui
+def test_lump_context_popup_keeps_grab_until_dismissed(root, tmp_path, fixture_dir) -> None:
+    editor = make_editor(root, tmp_path)
+    source = tmp_path / "grab.wad"
+    shutil.copy(fixture_dir / "minimal_pwad.wad", source)
+    tab = editor.open_wad(source)
+    root.update()
+    if root.tk.call("tk", "windowingsystem") != "x11":
+        pytest.skip("menu grabs are X11-specific")
+    tab._show_context(
+        SimpleNamespace(x=20, y=20, x_root=200, y_root=200)
+    )
+    root.update()
+    assert root.grab_current() is tab._context_menu
+    tab._context_menu.unpost()
+    tab._context_menu.grab_release()
+    root.update()
+    assert root.grab_current() is None
+    tab.wad.undo.mark_saved()
+    for tab_id in list(editor.tabs_by_id):
+        editor.close_tab(tab_id)
+
+
+@pytest.mark.ui
+def test_3d_property_dialog_restores_previous_fly_state(root, tmp_path, fixture_dir) -> None:
+    from types import SimpleNamespace
+
+    from fcdoomwad.ui.map3d_tab import PYGAME_AVAILABLE, OPENGL_AVAILABLE, Map3DTab
+
+    if not (PYGAME_AVAILABLE or OPENGL_AVAILABLE):
+        pytest.skip("3D view is unavailable")
+    editor = make_editor(root, tmp_path)
+    source = tmp_path / "flystate.wad"
+    shutil.copy(fixture_dir / "minimal_pwad.wad", source)
+    tab = editor.open_wad(source)
+    editor.open_lump(tab, tab.wad.find_lump("MAP01"))
+    root.update()
+    map_tab = collect(editor, MapTab)[0]
+    editor.open_map_3d(map_tab)
+    root.update()
+    view = collect(editor, Map3DTab)[0]
+    line = map_tab.map.linedefs[0]
+    surface = SimpleNamespace(
+        line=line, sector=None, thing=None, kind="wall", side=None, part="middle"
+    )
+    released = []
+    captures = []
+    view._release_mouse = lambda: released.append(True)
+    view._try_capture = lambda: captures.append(True)
+
+    view._capture_active = True
+    view._capture_desired = True
+    view._surface_targets = lambda: [surface]
+    view._open_properties()
+    assert map_tab._props_dialog is not None
+    assert map_tab.on_property_dialog_closed is not None
+    view._open_properties()
+    assert map_tab._props_dialog is not None
+    assert map_tab.on_property_dialog_closed is not None
+    map_tab.close_property_dialog()
+    deadline = time.monotonic() + 2.0
+    while not captures and time.monotonic() < deadline:
+        root.update()
+        time.sleep(0.01)
+    assert view._capture_desired is True
+    assert captures
+
+    captures.clear()
+    view._capture_active = False
+    view._capture_desired = False
+    view._open_properties()
+    assert map_tab._props_dialog is not None
+    assert map_tab.on_property_dialog_closed is None
+    map_tab.close_property_dialog()
+    root.update()
+    assert view._capture_desired is False
+    assert captures == []
+    assert released
+
+    map_tab.map_undo.mark_saved()
+    tab.wad.undo.mark_saved()
+    for tab_id in list(editor.tabs_by_id):
+        editor.close_tab(tab_id)
+
+
+@pytest.mark.ui
+def test_3d_tab_switch_recaptures_mouse(root, tmp_path, fixture_dir) -> None:
+    from fcdoomwad.ui.map3d_tab import PYGAME_AVAILABLE, OPENGL_AVAILABLE, Map3DTab
+
+    if not (PYGAME_AVAILABLE or OPENGL_AVAILABLE):
+        pytest.skip("3D view is unavailable")
+    editor = make_editor(root, tmp_path)
+    source = tmp_path / "recapture.wad"
+    shutil.copy(fixture_dir / "minimal_pwad.wad", source)
+    tab = editor.open_wad(source)
+    editor.open_lump(tab, tab.wad.find_lump("MAP01"))
+    root.update()
+    map_tab = collect(editor, MapTab)[0]
+    editor.open_map_3d(map_tab)
+    root.update()
+    view = collect(editor, Map3DTab)[0]
+    for _ in range(10):
+        root.update()
+        time.sleep(0.01)
+    captures = []
+    view._try_capture = lambda: captures.append(True)
+    view._capture_active = False
+    view._capture_desired = False
+    editor.notebook.select(str(map_tab))
+    root.update()
+    assert view._capture_desired is False
+    editor.notebook.select(str(view))
+    root.update()
+    deadline = time.monotonic() + 2.0
+    while not captures and time.monotonic() < deadline:
+        root.update()
+        time.sleep(0.01)
+    assert view._capture_desired is True
+    assert captures
+    map_tab.map_undo.mark_saved()
+    tab.wad.undo.mark_saved()
+    for tab_id in list(editor.tabs_by_id):
+        editor.close_tab(tab_id)
+
+
+@pytest.mark.ui
+def test_imported_patch_created_as_wall_texture_appears_in_map_editor(
+    root, tmp_path, fixture_dir
+) -> None:
+    from fcdoomwad.core.gfx.patch import decode_patch, encode_patch
+    from fcdoomwad.core.wad import Lump
+    from fcdoomwad.ui.dialogs.texture_chooser import TextureChooserDialog
+
+    editor = make_editor(root, tmp_path)
+    source = tmp_path / "walltexture.wad"
+    shutil.copy(fixture_dir / "minimal_pwad.wad", source)
+    tab = editor.open_wad(source)
+    patch = decode_patch((fixture_dir / "gfx_patch.lmp").read_bytes())
+    tab.wad.insert_lumps(
+        len(tab.wad.lumps), [Lump.create("WT-01", encode_patch(patch))]
+    )
+    tab.refresh()
+    index = tab.wad.find_lump("WT-01")
+    assert index >= 0
+    assert "WT-01" not in [
+        name.upper() for name in editor.resources.texture_names(tab.wad)
+    ]
+    tab._set_selection({index})
+    tab.create_wall_textures()
+    assert "WT-01" in [
+        name.upper() for name in editor.resources.texture_names(tab.wad)
+    ]
+    composite = editor.resources.composite_texture(tab.wad, "WT-01")
+    assert composite is not None
+    assert (composite.width, composite.height) == (16, 16)
+    dialog = TextureChooserDialog(tab, editor, tab, "wall")
+    try:
+        assert "WT-01" in [name.upper() for name in dialog._names()]
+    finally:
+        dialog.destroy()
+    tab.wad.undo.mark_saved()
+    for tab_id in list(editor.tabs_by_id):
+        editor.close_tab(tab_id)
+
+
+@pytest.mark.ui
+def test_keybind_dialog_shares_clear_selection_between_map_modes(
+    root, tmp_path
+) -> None:
+    from types import SimpleNamespace
+
+    from fcdoomwad.ui.actions import KEY_ACTIONS
+    from fcdoomwad.ui.dialogs.keybinds import KeybindsDialog
+
+    editor = make_editor(root, tmp_path)
+    dialog = KeybindsDialog(root, editor)
+    assert dialog.tree.exists("map2d.clear_selection")
+    assert not dialog.tree.exists("visual.clear_selection")
+    values = dialog.tree.item("map2d.clear_selection", "values")
+    assert values[0] == "2D Map / 3D Visual Mode"
+    dialog.tree.selection_set("map2d.clear_selection")
+    dialog._start_capture()
+    dialog._capture_key(SimpleNamespace(keysym="q", state=0))
+    map_action = next(
+        action for action in KEY_ACTIONS if action.action_id == "map2d.clear_selection"
+    )
+    visual_action = next(
+        action for action in KEY_ACTIONS if action.action_id == "visual.clear_selection"
+    )
+    assert dialog._binding_for(map_action) == "q"
+    assert dialog._binding_for(visual_action) == "q"
+    dialog._save()
+    stored = Preferences(editor.prefs.path).get("keybinds")
+    assert stored.get("map2d.clear_selection") == "q"
+    assert "visual.clear_selection" not in stored

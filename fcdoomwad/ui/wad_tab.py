@@ -7,20 +7,34 @@ import hashlib
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
-from typing import Dict, List, Optional, Sequence, Set
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from PIL import Image, ImageTk
 
-from ..core.detect import DetectionResult, detect_lump
-from ..core.gfx.flat import decode_flat, encode_flat
-from ..core.gfx.imageio import (
-    convert_image_to_flat,
-    convert_image_to_patch,
-    flat_to_image,
-    load_image,
-    patch_to_image,
+from ..core.audio import (
+    AudioError,
+    doom_sound_to_wav,
+    is_doom_sound,
+    is_wav,
+    wav_to_doom_sound,
 )
-from ..core.gfx.patch import decode_patch, encode_patch
+from ..core.detect import DetectionResult, detect_lump
+from ..core.gfx.flat import decode_flat
+from ..core.gfx.imageio import flat_to_image, load_image, patch_to_image
+from ..core.gfx.importing import (
+    FLAT,
+    PATCH,
+    load_source_image,
+    read_offsets,
+    write_offsets,
+)
+from ..core.gfx.patch import decode_patch
+from ..core.gfx.texture_edit import (
+    add_patches_to_pnames as add_patches_to_pnames_core,
+)
+from ..core.gfx.texture_edit import (
+    create_wall_textures as create_wall_textures_core,
+)
 from ..core.lump_export import raw_export_suffix, safe_export_name
 from ..core.maps.io_doom import write_doom_map
 from ..core.maps.mapgroup import (
@@ -31,7 +45,7 @@ from ..core.maps.mapgroup import (
 )
 from ..core.maps.model import MapSet
 from ..core.namespaces import compute_namespaces, namespace_label, split_marker
-from ..core.wad import Lump, WadFile, normalized_name
+from ..core.wad import Lump, WadFile, lump_name_from_filename, normalized_name
 from ..errors import WadError
 from ..launch import LaunchError, launch_game
 from ..util import ensure_unique_path, format_size
@@ -41,7 +55,7 @@ from .lump_preview import (
     render_palette_preview,
 )
 from .map_preview import render_empty_preview, render_map_preview
-from .dialogs.gfx_import import GfxImportDialog
+from .dialogs.gfx_import import GfxImportDialog, GfxImportItem
 from .dialogs.import_wad import ImportWadDialog
 
 PREVIEW_LUMP_TYPES = {
@@ -96,15 +110,8 @@ class WadTab(tk.Frame):
 
     def _build_ui(self) -> None:
         toolbar = ttk.Frame(self)
+        self.toolbar = toolbar
         toolbar.pack(side=tk.TOP, fill=tk.X, padx=4, pady=3)
-        right_bar = ttk.Frame(toolbar)
-        right_bar.pack(side=tk.RIGHT, padx=(8, 0))
-        self.count_label = ttk.Label(right_bar, text="")
-        self.count_label.pack(side=tk.LEFT, padx=(0, 4))
-        self.run_wad_button = ttk.Button(
-            right_bar, text="Run .WAD", command=self.run_wad
-        )
-        self.run_wad_button.pack(side=tk.LEFT)
         ttk.Label(toolbar, text="Filter:").pack(side=tk.LEFT)
         self.filter_var = tk.StringVar()
         self.filter_entry = ttk.Entry(toolbar, textvariable=self.filter_var, width=24)
@@ -128,27 +135,12 @@ class WadTab(tk.Frame):
         )
         self.type_combo.pack(side=tk.LEFT, padx=(2, 8))
         self.type_combo.bind("<<ComboboxSelected>>", lambda _event: self.refresh())
-        ttk.Button(toolbar, text="Add Lump", command=self.add_lump).pack(
-            side=tk.LEFT, padx=2
+        self.count_label = ttk.Label(toolbar, text="")
+        self.count_label.pack(side=tk.LEFT, padx=(0, 8))
+        self.run_wad_button = ttk.Button(
+            toolbar, text="Run Wad", command=self.run_wad
         )
-        ttk.Button(toolbar, text="New Map", command=self.new_map).pack(
-            side=tk.LEFT, padx=2
-        )
-        ttk.Button(toolbar, text="Import Files", command=self.import_files).pack(
-            side=tk.LEFT, padx=2
-        )
-        ttk.Button(toolbar, text="Import Graphic", command=self.import_graphic).pack(
-            side=tk.LEFT, padx=2
-        )
-        ttk.Button(toolbar, text="Export Selected", command=self.export_selected).pack(
-            side=tk.LEFT, padx=2
-        )
-        ttk.Button(toolbar, text="Validate", command=self.validate_wad).pack(
-            side=tk.LEFT, padx=2
-        )
-        ttk.Button(
-            toolbar, text="Browse Textures", command=self.editor.open_browser
-        ).pack(side=tk.LEFT, padx=2)
+        self.run_wad_button.pack(side=tk.LEFT)
 
         paned = ttk.Panedwindow(self, orient=tk.HORIZONTAL)
         paned.pack(fill=tk.BOTH, expand=True, padx=4, pady=(0, 4))
@@ -261,18 +253,10 @@ class WadTab(tk.Frame):
         self._context_menu.add_command(label="View as Text", command=self.view_selected_as_text)
         self._context_menu.add_command(label="View as Hex", command=self.view_selected_as_hex)
         self._context_menu.add_separator()
-        self._context_menu.add_command(label="Add Lump...", command=self.add_lump)
-        self._context_menu.add_command(label="New Map...", command=self.new_map)
-        self._context_menu.add_command(label="Import Files...", command=self.import_files)
-        self._context_menu.add_command(
-            label="Import From WAD...", command=self.import_from_wad
-        )
-        self._context_menu.add_command(
-            label="Import Graphic...", command=self.import_graphic
-        )
-        self._context_menu.add_command(
-            label="Export Selected...", command=self.export_selected
-        )
+        (
+            self._context_convert_menu,
+            self._context_textures_menu,
+        ) = self.editor._populate_wad_menu(self._context_menu)
 
     # ------------------------------------------------------------------- model
 
@@ -1107,7 +1091,9 @@ class WadTab(tk.Frame):
             return
         self.import_paths(paths)
 
-    def import_paths(self, paths: Sequence[str]) -> None:
+    def import_paths(
+        self, paths: Sequence[str], description: str = "Import files"
+    ) -> None:
         new_lumps: List[Lump] = []
         failures: List[str] = []
         for path_str in paths:
@@ -1117,7 +1103,7 @@ class WadTab(tk.Frame):
             except OSError as exc:
                 failures.append(f"{path.name}: {exc}")
                 continue
-            name = normalized_name(path.stem)
+            name = lump_name_from_filename(path.name)
             if not name:
                 failures.append(f"{path.name}: empty lump name")
                 continue
@@ -1125,7 +1111,7 @@ class WadTab(tk.Frame):
         if new_lumps:
             selection = sorted(self.selected_indices)
             insertion = selection[-1] + 1 if selection else len(self.wad.lumps)
-            self.wad.insert_lumps(insertion, new_lumps, "Import files")
+            self.wad.insert_lumps(insertion, new_lumps, description)
             self.refresh()
             self._set_selection(set(range(insertion, insertion + len(new_lumps))))
             self._after_edit(f"Imported {len(new_lumps)} file(s)")
@@ -1136,6 +1122,32 @@ class WadTab(tk.Frame):
                 "Some files could not be imported:\n\n" + "\n".join(failures[:20]),
                 parent=self,
             )
+
+    def import_directory(self) -> None:
+        folder = filedialog.askdirectory(
+            parent=self,
+            title="Import Directory as Lumps",
+            initialdir=str(self.editor.prefs.last_folder_path()),
+        )
+        if not folder:
+            return
+        root = Path(folder)
+        paths: List[str] = []
+        for path in sorted(root.rglob("*")):
+            if not path.is_file():
+                continue
+            relative = path.relative_to(root)
+            if any(part.startswith(".") for part in relative.parts):
+                continue
+            paths.append(str(path))
+        if not paths:
+            messagebox.showinfo(
+                "Import Directory",
+                "The selected directory contains no importable files.",
+                parent=self,
+            )
+            return
+        self.import_paths(paths, description="Import directory")
 
     def import_from_wad(self) -> None:
         path = filedialog.askopenfilename(
@@ -1165,61 +1177,438 @@ class WadTab(tk.Frame):
         self.editor.prefs.update_last_folder(path)
 
     def import_graphic(self) -> None:
-        path = filedialog.askopenfilename(
+        paths = filedialog.askopenfilenames(
             parent=self,
-            title="Import Image as Doom Graphic",
+            title="Import Graphics",
             initialdir=str(self.editor.prefs.last_folder_path()),
             filetypes=[
-                ("Images", "*.png *.bmp *.gif *.jpg *.jpeg *.tga"),
+                (
+                    "Images",
+                    "*.png *.bmp *.gif *.jpg *.jpeg *.tga *.pcx *.tif *.tiff "
+                    "*.webp *.lmp",
+                ),
                 ("All files", "*.*"),
             ],
         )
-        if not path:
-            return
-        try:
-            image = load_image(Path(path).read_bytes())
-        except (OSError, Exception) as exc:
-            messagebox.showerror("Import Graphic", str(exc), parent=self)
+        if not paths:
             return
         palettes = self.editor.resources.palette_set(self.wad)
+        items: List[GfxImportItem] = []
+        failures: List[str] = []
+        for path_str in paths:
+            path = Path(path_str)
+            try:
+                data = path.read_bytes()
+                source = load_source_image(data, palettes)
+            except Exception as exc:
+                failures.append(f"{path.name}: {exc}")
+                continue
+            items.append(
+                GfxImportItem(
+                    name=lump_name_from_filename(path.name),
+                    source=source,
+                    origin=path.name,
+                )
+            )
+        if not items:
+            messagebox.showerror(
+                "Import Graphics",
+                "No selected file could be decoded as an image:\n\n"
+                + "\n".join(failures[:20]),
+                parent=self,
+            )
+            return
+        default_target = FLAT if items[0].source.kind == FLAT else PATCH
         dialog = GfxImportDialog(
-            self, self.editor.prefs, image, palettes, Path(path).stem
+            self,
+            self.editor.prefs,
+            items,
+            palettes,
+            title="Import Graphics",
+            default_target=default_target,
         )
         self.wait_window(dialog)
-        result = dialog.result
-        if not result:
-            return
-        try:
-            if result["kind"] == "Patch":
-                patch = convert_image_to_patch(
-                    image,
-                    palettes,
-                    palette_index=result["palette_index"],
-                    dither=result["dither"],
-                    alpha_threshold=result["alpha_threshold"],
-                    offsets=result["offsets"],
+        failures.extend(dialog.failures)
+        if not dialog.result:
+            if failures:
+                messagebox.showwarning(
+                    "Import Graphics",
+                    "No graphics were imported:\n\n" + "\n".join(failures[:20]),
+                    parent=self,
                 )
-                data = encode_patch(patch)
-            else:
-                flat = convert_image_to_flat(
-                    image,
-                    palettes,
-                    palette_index=result["palette_index"],
-                    dither=result["dither"],
-                    size=result["size"],
-                )
-                data = encode_flat(flat)
-        except Exception as exc:
-            messagebox.showerror("Import Graphic", str(exc), parent=self)
             return
+        new_lumps = [
+            Lump.create(item.name, item.data or b"") for item in dialog.result
+        ]
         selection = sorted(self.selected_indices)
         insertion = selection[-1] + 1 if selection else len(self.wad.lumps)
-        lump = Lump.create(result["name"], data)
-        self.wad.insert_lumps(insertion, [lump], "Import graphic")
+        self.wad.insert_lumps(insertion, new_lumps, "Import graphics")
         self.refresh()
-        self._set_selection({insertion})
-        self._after_edit(f"Imported graphic {lump.name}")
-        self.editor.prefs.update_last_folder(path)
+        self._set_selection(set(range(insertion, insertion + len(new_lumps))))
+        self._after_edit(f"Imported {len(new_lumps)} graphic(s)")
+        self.editor.prefs.update_last_folder(paths[0])
+        if failures:
+            messagebox.showwarning(
+                "Import Graphics",
+                "Some graphics could not be imported:\n\n"
+                + "\n".join(failures[:20]),
+                parent=self,
+            )
+
+    def _load_selected_image_sources(
+        self, indices: Sequence[int]
+    ) -> Tuple[List[GfxImportItem], List[str]]:
+        palettes = self.editor.resources.palette_set(self.wad)
+        items: List[GfxImportItem] = []
+        failures: List[str] = []
+        for index in indices:
+            if not (0 <= index < len(self.wad.lumps)):
+                continue
+            lump = self.wad.lumps[index]
+            detection = self.detections.get(index)
+            kind_hint = None
+            if detection is not None:
+                if detection.lump_type.id == FLAT:
+                    kind_hint = FLAT
+                elif detection.lump_type.id in ("patch", "sprite"):
+                    kind_hint = PATCH
+            try:
+                source = load_source_image(lump.data, palettes, kind_hint=kind_hint)
+            except Exception as exc:
+                failures.append(f"{lump.name}: {exc}")
+                continue
+            items.append(
+                GfxImportItem(
+                    name=lump.name,
+                    source=source,
+                    origin=str(index),
+                )
+            )
+        return items, failures
+
+    def import_entry_data(self) -> None:
+        indices = sorted(self.selected_indices)
+        if not indices:
+            self.editor.set_status("No lumps selected")
+            return
+        replacements = []
+        replacement_indices = []
+        failures: List[str] = []
+        no_offsets: List[str] = []
+        for index in indices:
+            if not (0 <= index < len(self.wad.lumps)):
+                continue
+            lump = self.wad.lumps[index]
+            path = filedialog.askopenfilename(
+                parent=self,
+                title=f'Import Data into "{lump.name}"',
+                initialdir=str(self.editor.prefs.last_folder_path()),
+                filetypes=[("All files", "*.*")],
+            )
+            if not path:
+                continue
+            try:
+                data = Path(path).read_bytes()
+            except OSError as exc:
+                failures.append(f"{lump.name}: {exc}")
+                continue
+            old_offsets = read_offsets(lump.data)
+            if old_offsets is not None:
+                new_offsets = read_offsets(data)
+                if new_offsets is not None and new_offsets != old_offsets:
+                    keep = messagebox.askyesno(
+                        "Conflicting Offsets",
+                        f"Image {lump.name} had offset "
+                        f"[{old_offsets[0]}, {old_offsets[1]}], imported file "
+                        f"has offset [{new_offsets[0]}, {new_offsets[1]}].\n\n"
+                        "Keep the old offset and override the new one?",
+                        parent=self,
+                    )
+                    if keep:
+                        rewritten = write_offsets(data, old_offsets)
+                        if rewritten is None:
+                            no_offsets.append(lump.name)
+                        else:
+                            data = rewritten
+            replacements.append(lump.with_data(data))
+            replacement_indices.append(index)
+            self.editor.prefs.update_last_folder(path)
+        if replacements:
+            try:
+                self.wad.replace_lumps(
+                    replacement_indices,
+                    replacements,
+                    "Import entry data",
+                )
+            except (IndexError, ValueError) as exc:
+                messagebox.showerror("Import Entry Data", str(exc), parent=self)
+                return
+            self.refresh()
+            self._set_selection(set(replacement_indices))
+            self._after_edit(f"Imported data into {len(replacements)} lump(s)")
+        if no_offsets:
+            messagebox.showwarning(
+                "Import Entry Data",
+                "Offsets could not be stored in the new data format for:\n\n"
+                + "\n".join(no_offsets[:20]),
+                parent=self,
+            )
+        if failures:
+            messagebox.showwarning(
+                "Import Entry Data",
+                "Some entries could not be imported:\n\n"
+                + "\n".join(failures[:20]),
+                parent=self,
+            )
+
+    def _selected_patch_names(self) -> List[str]:
+        names: List[str] = []
+        seen = set()
+        for index in sorted(self.selected_indices):
+            if not (0 <= index < len(self.wad.lumps)):
+                continue
+            lump = self.wad.lumps[index]
+            upper = lump.upper_name
+            if not upper or upper in seen:
+                continue
+            try:
+                decode_patch(lump.data)
+            except Exception:
+                continue
+            seen.add(upper)
+            names.append(lump.name)
+        return names
+
+    def _show_texture_registration_result(self, title: str, result) -> None:
+        if result.created_textures:
+            summary = f"Created {len(result.created_textures)} wall texture(s)"
+        elif result.added_patches:
+            summary = f"Added {len(result.added_patches)} patch(es) to PNAMES"
+        else:
+            summary = "No texture changes were needed"
+        if result.skipped:
+            summary += f"; {len(result.skipped)} skipped"
+        if result.changed:
+            self._after_edit(summary)
+        else:
+            self.editor.set_status(summary)
+        if result.errors:
+            messagebox.showwarning(
+                title,
+                "Some selected lumps could not be registered:\n\n"
+                + "\n".join(result.errors[:20]),
+                parent=self,
+            )
+
+    def _reselect_lumps(self, lumps: Sequence[Lump]) -> None:
+        wanted = {id(lump) for lump in lumps}
+        self._set_selection(
+            {
+                index
+                for index, lump in enumerate(self.wad.lumps)
+                if id(lump) in wanted
+            }
+        )
+
+    def create_wall_textures(self) -> None:
+        names = self._selected_patch_names()
+        if not names:
+            messagebox.showinfo(
+                "Create Wall Textures",
+                "Select one or more Doom patch lumps first.",
+                parent=self,
+            )
+            return
+        selected = [
+            self.wad.lumps[index]
+            for index in sorted(self.selected_indices)
+            if 0 <= index < len(self.wad.lumps)
+        ]
+        result = create_wall_textures_core(self.wad, names)
+        if result.changed:
+            self.refresh()
+            self._reselect_lumps(selected)
+        self._show_texture_registration_result("Create Wall Textures", result)
+
+    def add_patches_to_pnames(self) -> None:
+        names = self._selected_patch_names()
+        if not names:
+            messagebox.showinfo(
+                "Add Patches to PNAMES",
+                "Select one or more Doom patch lumps first.",
+                parent=self,
+            )
+            return
+        selected = [
+            self.wad.lumps[index]
+            for index in sorted(self.selected_indices)
+            if 0 <= index < len(self.wad.lumps)
+        ]
+        result = add_patches_to_pnames_core(self.wad, names)
+        if result.changed:
+            self.refresh()
+            self._reselect_lumps(selected)
+        self._show_texture_registration_result("Add Patches to PNAMES", result)
+
+    def convert_graphics(self) -> None:
+        indices = sorted(self.selected_indices)
+        if not indices:
+            self.editor.set_status("No lumps selected")
+            return
+        items, failures = self._load_selected_image_sources(indices)
+        if not items:
+            messagebox.showerror(
+                "Convert Graphics",
+                "None of the selected lumps could be decoded as graphics:\n\n"
+                + "\n".join(failures[:20]),
+                parent=self,
+            )
+            return
+        first_detection = self.detections.get(indices[0])
+        default_target = (
+            FLAT
+            if first_detection is not None
+            and first_detection.lump_type.id == FLAT
+            else PATCH
+        )
+        palettes = self.editor.resources.palette_set(self.wad)
+        dialog = GfxImportDialog(
+            self,
+            self.editor.prefs,
+            items,
+            palettes,
+            title="Convert Graphics",
+            default_target=default_target,
+        )
+        self.wait_window(dialog)
+        failures.extend(dialog.failures)
+        if dialog.result:
+            replacements = []
+            replacement_indices = []
+            for item in dialog.result:
+                try:
+                    index = int(item.origin)
+                except ValueError:
+                    continue
+                if not (0 <= index < len(self.wad.lumps)):
+                    continue
+                replacements.append(
+                    self.wad.lumps[index].with_data(item.data or b"")
+                )
+                replacement_indices.append(index)
+            if replacements:
+                try:
+                    self.wad.replace_lumps(
+                        replacement_indices,
+                        replacements,
+                        "Convert graphics",
+                    )
+                except (IndexError, ValueError) as exc:
+                    messagebox.showerror("Convert Graphics", str(exc), parent=self)
+                    return
+                self.refresh()
+                self._set_selection(set(replacement_indices))
+                self._after_edit(
+                    f"Converted {len(replacements)} graphic(s)"
+                )
+        if failures:
+            messagebox.showwarning(
+                "Convert Graphics",
+                "Some graphics could not be converted:\n\n"
+                + "\n".join(failures[:20]),
+                parent=self,
+            )
+
+    def convert_wav_to_doom_sound(self) -> None:
+        indices = sorted(self.selected_indices)
+        candidates = [
+            index
+            for index in indices
+            if 0 <= index < len(self.wad.lumps)
+            and is_wav(self.wad.lumps[index].data)
+        ]
+        if not candidates:
+            messagebox.showinfo(
+                "Convert WAV to Doom Sound",
+                "Select at least one WAV entry to convert.",
+                parent=self,
+            )
+            return
+        if not messagebox.askyesno(
+            "Convert WAV to Doom Sound",
+            "Doom sounds are 8-bit mono. Converting will lose audio quality "
+            f"and metadata for {len(candidates)} entry/entries.\n\nProceed?",
+            parent=self,
+        ):
+            return
+        replacements = []
+        replacement_indices = []
+        failures: List[str] = []
+        for index in candidates:
+            lump = self.wad.lumps[index]
+            try:
+                data = wav_to_doom_sound(lump.data)
+            except AudioError as exc:
+                failures.append(f"{lump.name}: {exc}")
+                continue
+            replacements.append(lump.with_data(data))
+            replacement_indices.append(index)
+        if replacements:
+            self.wad.replace_lumps(
+                replacement_indices, replacements, "Convert WAV to Doom sound"
+            )
+            self.refresh()
+            self._set_selection(set(replacement_indices))
+            self._after_edit(f"Converted {len(replacements)} sound(s)")
+        if failures:
+            messagebox.showwarning(
+                "Convert WAV to Doom Sound",
+                "Some entries could not be converted:\n\n"
+                + "\n".join(failures[:20]),
+                parent=self,
+            )
+
+    def convert_doom_sound_to_wav(self) -> None:
+        indices = sorted(self.selected_indices)
+        candidates = [
+            index
+            for index in indices
+            if 0 <= index < len(self.wad.lumps)
+            and is_doom_sound(self.wad.lumps[index].data)
+        ]
+        if not candidates:
+            messagebox.showinfo(
+                "Convert Doom Sound to WAV",
+                "Select at least one Doom sound entry to convert.",
+                parent=self,
+            )
+            return
+        replacements = []
+        replacement_indices = []
+        failures: List[str] = []
+        for index in candidates:
+            lump = self.wad.lumps[index]
+            try:
+                data = doom_sound_to_wav(lump.data)
+            except AudioError as exc:
+                failures.append(f"{lump.name}: {exc}")
+                continue
+            replacements.append(lump.with_data(data))
+            replacement_indices.append(index)
+        if replacements:
+            self.wad.replace_lumps(
+                replacement_indices, replacements, "Convert Doom sound to WAV"
+            )
+            self.refresh()
+            self._set_selection(set(replacement_indices))
+            self._after_edit(f"Converted {len(replacements)} sound(s)")
+        if failures:
+            messagebox.showwarning(
+                "Convert Doom Sound to WAV",
+                "Some entries could not be converted:\n\n"
+                + "\n".join(failures[:20]),
+                parent=self,
+            )
 
     def export_selected(self) -> None:
         indices = sorted(self.selected_indices)
@@ -1440,10 +1829,7 @@ class WadTab(tk.Frame):
         row = self._row_at(event.y)
         if row is not None and row not in self.selected_indices:
             self._set_selection({row}, row)
-        try:
-            self._context_menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            self._context_menu.grab_release()
+        self._context_menu.tk_popup(event.x_root, event.y_root)
 
     def focus_filter(self) -> None:
         self.filter_entry.focus_set()

@@ -36,6 +36,32 @@ from .wad import Lump
 
 _MAP_MARKER_RE = re.compile(r"^(?:E\dM\d|MAP\d\d)$", re.IGNORECASE)
 
+_KNOWN_FLAT_SIZES = {
+    2 * 2,
+    10 * 12,
+    16 * 16,
+    32 * 32,
+    32 * 64,
+    48 * 48,
+    64 * 64,
+    64 * 65,
+    64 * 128,
+    80 * 50,
+    128 * 128,
+    160 * 100,
+    256 * 34,
+    256 * 66,
+    256 * 200,
+    256 * 256,
+    320 * 200,
+    512 * 512,
+    560 * 200,
+    640 * 400,
+    1024 * 1024,
+    2048 * 2048,
+    4096 * 4096,
+}
+
 _TEXT_NAMES = {
     "DEHACKED",
     "MAPINFO",
@@ -70,6 +96,8 @@ _IMAGE_SIGNATURES = (
     (b"GIF87a", "GIF"),
     (b"GIF89a", "GIF"),
     (b"BM", "BMP"),
+    (b"II*\x00", "TIFF"),
+    (b"MM\x00*", "TIFF"),
 )
 
 _AUDIO_SIGNATURES = (
@@ -77,8 +105,6 @@ _AUDIO_SIGNATURES = (
     (b"MUS\x1a", "MUS"),
     (b"OggS", "OGG"),
     (b"fLaC", "FLAC"),
-    (b"RIFF", "RIFF"),
-    (b"FORM", "IFF"),
 )
 
 
@@ -180,6 +206,26 @@ def _looks_like_boom_switches(data: bytes) -> bool:
     return True
 
 
+def _looks_like_doom_sound(data: bytes) -> bool:
+    if len(data) <= 8:
+        return False
+    try:
+        head, samplerate, samples = struct.unpack_from("<HHI", data, 0)
+    except struct.error:
+        return False
+    if head == 0x0300:
+        try:
+            samplerate = struct.unpack_from(">H", data, 2)[0]
+        except struct.error:
+            return False
+        head = 3
+    return (
+        head == 3
+        and samplerate >= 8000
+        and 4 < samples <= len(data) - 8
+    )
+
+
 def _looks_like_control_text(data: bytes) -> bool:
     if b"\x00" in data:
         return False
@@ -255,11 +301,30 @@ def detect_lump(
         if data.startswith(signature):
             return DetectionResult(IMAGE_FILE, namespace, label)
 
+    if data.startswith(b"RIFF") and data[8:12] == b"WEBP":
+        return DetectionResult(IMAGE_FILE, namespace, "WebP")
+    if data.startswith(b"RIFF") and data[8:12] == b"WAVE":
+        return DetectionResult(AUDIO, namespace, "WAV")
+    if data.startswith(b"FORM") and data[8:12] in (b"AIFF", b"AIFC"):
+        return DetectionResult(AUDIO, namespace, "AIFF")
+    if (
+        len(data) >= 128
+        and data[0] == 0x0A
+        and data[1] in (0, 2, 3, 5)
+        and data[2] == 1
+        and data[3] == 8
+    ):
+        return DetectionResult(IMAGE_FILE, namespace, "PCX")
+    if len(data) >= 18 and data[-18:-14] == b"TRUE":
+        return DetectionResult(IMAGE_FILE, namespace, "TGA")
+
     for signature, label in _AUDIO_SIGNATURES:
         if data.startswith(signature):
             return DetectionResult(AUDIO, namespace, label)
 
     if name.startswith("D_") and size > 8:
+        return DetectionResult(AUDIO, namespace, "Doom sound")
+    if _looks_like_doom_sound(data) and size not in _KNOWN_FLAT_SIZES:
         return DetectionResult(AUDIO, namespace, "Doom sound")
 
     if (size == 768 or size == 14 * 768) and ("PAL" in name or name == "PLAYPAL"):

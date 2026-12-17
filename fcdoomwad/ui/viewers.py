@@ -13,6 +13,13 @@ from PIL import Image, ImageTk
 
 from ..external_edit import ExternalEditSession
 from ..core.palette import PaletteSet
+from ..core.palette_io import (
+    load_palette_file,
+    palette_to_csv,
+    palette_to_gimp,
+    palette_to_image_png,
+    palette_to_jasc,
+)
 from ..core.wad import Lump, WadFile
 from ..errors import GfxError
 
@@ -622,10 +629,10 @@ class PaletteViewerTab(ViewerTab):
         ttk.Button(toolbar, text="Edit Color", command=self.edit_color).pack(
             side=tk.LEFT, padx=4
         )
-        ttk.Button(toolbar, text="Import PAL", command=self.import_palette).pack(
+        ttk.Button(toolbar, text="Import From...", command=self.import_palette).pack(
             side=tk.LEFT, padx=4
         )
-        ttk.Button(toolbar, text="Export PAL", command=self.export_palette).pack(
+        ttk.Button(toolbar, text="Export As...", command=self.export_palette).pack(
             side=tk.LEFT, padx=4
         )
         if self.palette_set.palette_count() > 1:
@@ -779,16 +786,27 @@ class PaletteViewerTab(ViewerTab):
             parent=self,
             title="Import Palette",
             initialdir=str(self.editor.prefs.last_folder_path()),
-            filetypes=[("Palette files", "*.pal *.lmp"), ("All files", "*.*")],
+            filetypes=[
+                (
+                    "Palette files",
+                    "*.pal *.lmp *.gpl *.csv *.png *.bmp *.gif *.jpg *.jpeg "
+                    "*.pcx *.tga *.tif *.tiff",
+                ),
+                ("All files", "*.*"),
+            ],
         )
         if not path:
             return
         try:
             data = Path(path).read_bytes()
-            self.palette_set = PaletteSet.from_playpal(data)
+            colors = load_palette_file(data)
         except (OSError, GfxError) as exc:
             messagebox.showerror("Import Palette", str(exc), parent=self)
             return
+        if not self.palette_set.palettes:
+            self.palette_set = PaletteSet([colors])
+        else:
+            self.palette_set.palettes[self.current_palette] = colors
         self._modified = True
         self.editor.refresh_tab_title(self)
         self.draw()
@@ -797,17 +815,36 @@ class PaletteViewerTab(ViewerTab):
     def export_palette(self) -> None:
         path = filedialog.asksaveasfilename(
             parent=self,
-            title="Export Palette",
+            title="Export Palette As",
             initialdir=str(self.editor.prefs.last_folder_path()),
             initialfile=self._title + ".pal",
             defaultextension=".pal",
-            filetypes=[("Palette files", "*.pal *.lmp"), ("All files", "*.*")],
+            filetypes=[
+                ("Raw Palette", "*.pal *.lmp"),
+                ("PNG Image", "*.png"),
+                ("CSV Palette", "*.csv"),
+                ("JASC Palette", "*.jasc"),
+                ("GIMP Palette", "*.gpl"),
+                ("All files", "*.*"),
+            ],
         )
         if not path:
             return
+        colors = self._palette()
+        suffix = Path(path).suffix.lower()
         try:
-            Path(path).write_bytes(self._palette_bytes())
-        except OSError as exc:
+            if suffix == ".gpl":
+                payload = palette_to_gimp(colors, self._title).encode("utf-8")
+            elif suffix == ".csv":
+                payload = palette_to_csv(colors).encode("utf-8")
+            elif suffix == ".jasc":
+                payload = palette_to_jasc(colors).encode("utf-8")
+            elif suffix == ".png":
+                payload = palette_to_image_png(colors)
+            else:
+                payload = bytes(channel for color in colors for channel in color)
+            Path(path).write_bytes(payload)
+        except (OSError, GfxError) as exc:
             messagebox.showerror("Export Palette", str(exc), parent=self)
             return
         self.editor.prefs.update_last_folder(path)

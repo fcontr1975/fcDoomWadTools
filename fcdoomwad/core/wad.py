@@ -41,6 +41,20 @@ def normalized_name(name: str) -> str:
     return name.split("\x00", 1)[0][:WAD_NAME_LEN].upper()
 
 
+def lump_name_from_filename(filename: str) -> str:
+    """Derive a WAD lump name from a file name the way SLADE does.
+
+    WAD entries have no extensions: the base name is taken at the first dot,
+    truncated to eight characters and uppercased. ``^`` is SLADE's path
+    separator escape and is replaced before the name is sanitized.
+    """
+    name = Path(filename).name
+    name = name.replace("^", "\\")
+    name = name.split(".", 1)[0]
+    raw = name.encode("latin-1", errors="replace").split(b"\x00", 1)[0]
+    return decode_lump_name(raw[:WAD_NAME_LEN].upper())
+
+
 @dataclass
 class Lump:
     """One WAD directory entry plus its payload bytes."""
@@ -328,6 +342,12 @@ class WadFile:
                 description=description,
             )
         )
+
+    def apply_lump_edit(
+        self, new_lumps: Sequence[Lump], description: str = "Edit lumps"
+    ) -> None:
+        """Replace the ordered lump list as one undoable transaction."""
+        self._apply_lumps(list(new_lumps), description)
 
     def insert_lumps(
         self, index: int, lumps: Iterable[Lump], description: str = "Insert lumps"

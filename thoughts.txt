@@ -224,11 +224,32 @@ The first thing is we need a slade-parity-plan.txt with the caveat that anything
 
 =========
 
+In the lump viewer:
 
+When I right click on a lump, I have a much more elaborate 4-section menu. It looks like it mirrors some of the functionality in the menubar. This is good! However, we need to have consistency between the menus. It looks like you have arranged it like this:
 
+Copy of the Edit menu
+Lump Sorting menu
+Lump activities menu
+Copy of the "Wad" menu
 
+Let's make sure that the Wad (spelled "Wad" not "WAD") menus are both the same on the top menu bar and the right click pop up.
 
+Let's also make sure that any click not on the pop-up menu closes it, we should not be able to have a stray menu linger on-screen. 
 
+The Map menu should be hidden. We should only see that menu when the current tab is a map editor.
+
+The filter bar should have: Filter textbox, Type selector, XXX shown / XXX Lumps info text and the Run Wad Button. Nothing else. We can naccess the button functionality from the Wad menu.
+
+=========
+
+In the 3D view:
+
+When we are in fly mode and right click on a wall to edit, once we close the window, we should land back in fly mode.
+ 
+If we are in non-fly mode and right click on a wall to edit, once we close the window, we should land back in non-fly mode.
+
+=========
 
 
 

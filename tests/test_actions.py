@@ -151,3 +151,146 @@ def test_remapped_visual_movement_press_and_release(tmp_path) -> None:
 
     view._on_key_press(SimpleNamespace(keysym="Escape", state=0))
     assert captures == [True]
+
+def test_shared_clear_selection_binding_applies_to_both_map_modes(tmp_path) -> None:
+    prefs = Preferences(tmp_path / "options.cfg")
+    prefs.set("keybinds", {"map2d.clear_selection": "Q"})
+    manager = KeyBindingManager(prefs)
+    map_action = next(
+        action for action in KEY_ACTIONS if action.action_id == "map2d.clear_selection"
+    )
+    visual_action = next(
+        action for action in KEY_ACTIONS if action.action_id == "visual.clear_selection"
+    )
+    assert manager.binding_for(map_action) == "q"
+    assert manager.binding_for(visual_action) == "q"
+    assert (
+        manager.action_for_event(SimpleNamespace(keysym="q", state=0), "map2d").action_id
+        == "map2d.clear_selection"
+    )
+    assert (
+        manager.action_for_event(SimpleNamespace(keysym="q", state=0), "visual3d").action_id
+        == "visual.clear_selection"
+    )
+    assert manager.action_for_event(SimpleNamespace(keysym="c", state=0), "visual3d") is None
+    assert manager.is_unbound_default(SimpleNamespace(keysym="c", state=0), "visual3d")
+
+
+def test_shared_binding_prefers_shared_action_over_mode_specific_conflict(
+    tmp_path,
+) -> None:
+    prefs = Preferences(tmp_path / "options.cfg")
+    prefs.set(
+        "keybinds",
+        {"map2d.clear_selection": "Q", "visual.auto_x": "Q"},
+    )
+    action = KeyBindingManager(prefs).action_for_event(
+        SimpleNamespace(keysym="q", state=0), "visual3d"
+    )
+    assert action is not None
+    assert action.action_id == "visual.clear_selection"
+
+
+def test_legacy_visual_binding_migrates_into_shared_group(tmp_path) -> None:
+    prefs = Preferences(tmp_path / "options.cfg")
+    prefs.set("keybinds", {"visual.clear_selection": "R"})
+    manager = KeyBindingManager(prefs)
+    map_action = next(
+        action for action in KEY_ACTIONS if action.action_id == "map2d.clear_selection"
+    )
+    assert manager.binding_for(map_action) == "r"
+
+
+def test_shared_clear_binding_drives_3d_key_handler(tmp_path) -> None:
+    from fcdoomwad.ui.map3d_tab import Map3DTab
+
+    prefs = Preferences(tmp_path / "options.cfg")
+    prefs.set("keybinds", {"map2d.clear_selection": "Q"})
+    manager = KeyBindingManager(prefs)
+    view = object.__new__(Map3DTab)
+    view.keys = set()
+    view._bound_movement_keys = {}
+    cleared = []
+    view._clear_visual_selection = lambda: cleared.append(True)
+    view.editor = SimpleNamespace(
+        keybindings=manager,
+        invoke_key_action=lambda *_args: None,
+    )
+
+    assert view._on_key_press(SimpleNamespace(keysym="c", state=0)) == "break"
+    assert cleared == []
+    assert view._on_key_press(SimpleNamespace(keysym="q", state=0)) == "break"
+    assert cleared == [True]
+
+
+def test_shared_action_groups_resolve_one_default() -> None:
+    from fcdoomwad.ui.actions import GROUP_DEFAULT, GROUP_MEMBERS
+
+    assert set(GROUP_DEFAULT) == set(GROUP_MEMBERS)
+    for group, members in GROUP_MEMBERS.items():
+        assert any(action.default for action in members)
+        assert GROUP_DEFAULT[group]
+
+
+def test_shared_undo_default_remains_ctrl_z_in_both_modes(tmp_path) -> None:
+    prefs = Preferences(tmp_path / "options.cfg")
+    manager = KeyBindingManager(prefs)
+    map_undo = next(
+        action for action in KEY_ACTIONS if action.action_id == "map2d.undo"
+    )
+    visual_undo = next(
+        action for action in KEY_ACTIONS if action.action_id == "visual.undo"
+    )
+    assert manager.binding_for(map_undo) == "Ctrl+z"
+    assert manager.binding_for(visual_undo) == "Ctrl+z"
+    assert (
+        manager.action_for_event(SimpleNamespace(keysym="z", state=0x0004), "map2d").action_id
+        == "map2d.undo"
+    )
+    assert (
+        manager.action_for_event(SimpleNamespace(keysym="z", state=0x0004), "visual3d").action_id
+        == "visual.undo"
+    )
+
+
+def test_rebound_map_undo_blocks_old_default_in_both_modes(tmp_path) -> None:
+    prefs = Preferences(tmp_path / "options.cfg")
+    prefs.set("keybinds", {"map2d.undo": "K"})
+    manager = KeyBindingManager(prefs)
+    assert (
+        manager.action_for_event(SimpleNamespace(keysym="k", state=0), "map2d").action_id
+        == "map2d.undo"
+    )
+    assert (
+        manager.action_for_event(SimpleNamespace(keysym="k", state=0), "visual3d").action_id
+        == "visual.undo"
+    )
+    for context in ("map2d", "visual3d"):
+        chord = SimpleNamespace(keysym="z", state=0x0004)
+        assert manager.action_for_event(chord, context) is None
+        assert manager.is_unbound_default(chord, context)
+
+
+def test_rebound_shared_undo_drives_3d_handler_and_blocks_old_key(tmp_path) -> None:
+    from fcdoomwad.ui.map3d_tab import Map3DTab
+
+    prefs = Preferences(tmp_path / "options.cfg")
+    prefs.set("keybinds", {"map2d.undo": "K"})
+    manager = KeyBindingManager(prefs)
+    view = object.__new__(Map3DTab)
+    view.keys = set()
+    view._bound_movement_keys = {}
+    calls = []
+    view.map_tab = SimpleNamespace(
+        undo=lambda: calls.append("undo"),
+        redo=lambda: calls.append("redo"),
+    )
+    view.editor = SimpleNamespace(
+        keybindings=manager,
+        invoke_key_action=lambda *_args: None,
+    )
+
+    assert view._on_key_press(SimpleNamespace(keysym="z", state=0x0004)) == "break"
+    assert calls == []
+    assert view._on_key_press(SimpleNamespace(keysym="k", state=0)) == "break"
+    assert calls == ["undo"]

@@ -109,12 +109,18 @@ Representative source and test locations are listed in section 9.
       and map previews, a texture/flat/sprite browser, resource WADs, and base
       IWAD lookup exist. These cover a subset of SLADE's registered types.
   [~] Graphics: Doom patch/flat codecs, common embedded image viewing, raw image
-      export, PNG export and importing an image as a patch/flat exist. The
-      import dialog offers palette, dithering, alpha, offset, and flat-size
-      options. The image tab is a viewer, not SLADE's image editor or batch
-      converter.
-  [~] Palette: PLAYPAL parsing, color editing, PAL import/export and COLORMAP
-      lookup exist; SLADE's full palette and translation tools do not.
+      export and PNG export exist. Asset import now accepts Doom patches/flats
+      and PNG/BMP/GIF/JPEG/TGA/PCX/TIFF/WebP via Pillow, and converts batches
+      to Doom patch/sprite, Doom flat, indexed/truecolour PNG or alpha-map PNG
+      with palette, dithering, alpha-threshold/colour-key/opaque transparency,
+      offsets, flat size and PNG grAb/alPh handling. Existing patch/flat/image
+      lumps can be converted in place. The image tab is still a viewer, not
+      SLADE's paint editor.
+  [~] Palette: PLAYPAL parsing, color editing, COLORMAP lookup and per-palette
+      import/export exist. Import accepts raw PAL/LMP, JASC-PAL, GIMP, CSV and
+      palette-grid images; export writes raw, PNG, CSV, JASC and GIMP formats.
+      Palette transforms, multiple palette management and colormap generation
+      do not exist yet.
   [~] Text: editable text with line numbers, save/revert, encoding/BOM policy,
       Find Next and external text-editor reimport exist; Find+Replace, syntax
       highlighting and language-aware editing are not present.
@@ -189,8 +195,10 @@ issue in the phase that first depends on it.
   [~] Text editing subset with find-next and external text-editor round-trip;
       [ ] language-aware syntax, completion/calltips, folding, navigation,
       find+replace and external compilers.
-  [ ] Audio player and conversions; ANSI/ENDOOM character-screen editor;
-      structured SWITCHES, ANIMATED, PNAMES and GENMIDI data editors.
+  [~] WAV <-> Doom DMX sound conversion and CLI-visible detection exist; [ ]
+      audio playback and the remaining registered audio conversion families;
+      ANSI/ENDOOM character-screen editor and structured SWITCHES, ANIMATED,
+      PNAMES and GENMIDI data editors are absent.
   [x] Read-only full-entry hex with paging, offset jumps, hex/decimal/ASCII
       views and signed/unsigned endian-aware numeric inspectors.
   [ ] Detect and preserve model/voxel entries; mirror reference operations such
@@ -434,16 +442,21 @@ Dependencies: phases 1 and 3.
   [ ] P4.2 Implement interactive draw/erase/translation brushes, color picking,
       mirror, flip, rotate and crop with offset-aware previews, save/revert,
       dirty state and undo. Include sprite/HUD/tiled/aspect-correct views.
-  [~] P4.3 Single-image import as patch/flat exists with preview, palette,
-      dithering, alpha threshold, offsets and flat size; raw export is separate.
-      Batch conversion, frame export and explicit conversion-loss reporting are
-      missing.
-  [ ] P4.4 Support PNG grAb offsets, alpha/transparency chunks and reference
-      PNG operations including optional optimization. Preserve unrelated
-      chunks where possible; warn or block when a rewrite would discard data.
-  [~] P4.5 Basic 256-colour editing, PAL import/export and save-back exist.
-      Range/selection editing, gradients, tint/colorize, invert/tweak, palette
-      management, reports, generated palettes and COLORMAP generation are open.
+  [~] P4.3 SLADE-style asset import/conversion exists: batches of Doom patch/
+      flat and common image files convert to patch/sprite, flat, indexed or
+      truecolour PNG and alpha-map PNG with source/converted previews, palette,
+      dithering, alpha-threshold or colour-key transparency, offsets, flat size
+      and PNG grAb/alPh chunks. Selected existing graphics convert in place and
+      entry data can be replaced from a file with offset preservation. Frame
+      export/selection and explicit loss reports for exotic metadata remain.
+  [~] P4.4 PNG grAb offsets, tRNS transparency and alPh alpha-map chunks are
+      now read and written by asset import/conversion. Reference PNG chunk
+      preservation for unrelated metadata, editing operations and optional
+      optimization remain open.
+  [~] Basic 256-colour editing, per-palette import (raw/JASC/GIMP/CSV/image)
+      and export (raw/PNG/CSV/JASC/GIMP) plus save-back exist. Range/selection
+      editing, gradients, tint/colorize, invert/tweak, palette management,
+      reports, generated palettes and COLORMAP generation are open.
   [ ] P4.6 Add translation/remap tools, including preview and applying them to
       selected graphics; invalidate resource previews after changes.
   Done when: pixel, alpha, signed-offset, palette-index and chunk fixtures
@@ -453,17 +466,21 @@ Dependencies: phases 1 and 3.
 PHASE 5 - CLASSIC AND ZDOOM TEXTURE EDITING
 Dependencies: phases 0-1 for P5.1; phases 3 and 4's image/palette foundation
 for P5.2-P5.6. The lossless classic codec work may start early in isolation.
-  [ ] P5.1 Make classic TEXTUREx/PNAMES parsing and writing preserve all
-      supported fields, unknown/reserved bytes and ordering. Address the
-      discarded fields identified in section 2 before exposing writes; cover
-      Doom and reference-supported variants such as Strife separately.
+  [~] P5.1 Classic TEXTUREx parsing/writing now preserves the per-texture
+      masked and column-directory fields, and the patch stepdir/colormap fields
+      were already retained. Adding wall textures rewrites only the TEXTURE1/2
+      records it understands with those fields intact; unknown/reserved bytes,
+      Strife variants and full field-editing validation remain open.
   [ ] P5.2 Build a visual texture editor: create/delete/rename/reorder/sort/
       copy/paste textures; edit dimensions and properties; add/replace/remove/
       duplicate/order/position patches with preview and property controls.
-  [ ] P5.3 Edit PNAMES safely, import patches and create textures from entries
-      or files. Keep patch indices and all affected TEXTURE1/2 definitions
-      consistent as one undoable archive transaction. Diagnose missing patches,
-      duplicate names and invalid indices.
+  [~] P5.3 Selected Doom patches can now be added to PNAMES and turned into
+      one-patch TEXTURE1/2 definitions as one undoable transaction (Wad >
+      Textures), making imported patches selectable as wall textures. It
+      creates missing texture lumps, skips existing definitions, preserves
+      masked/column-directory fields, and reports unreadable patches. General
+      PNAMES index editing/removal, importing from files in the texture editor,
+      duplicate/index diagnostics and visual editing remain open.
   [ ] P5.4 Parse, display, compose, edit and write SLADE-supported ZDoom
       TEXTURES definitions: texture/flat/sprite kinds, scale, offsets, flags,
       patch order/placement, flips, rotation, alpha, style and translations/
@@ -503,10 +520,11 @@ Dependencies: phases 1 and 3; graphics/palette foundation for ANSI as needed.
   [ ] P7.1 Add audio preview with play/pause/stop, seek, volume, duration and
       subsong controls where the backend supports them. Detect missing codecs,
       soundfonts or audio devices explicitly; do not alter entries on playback.
-  [ ] P7.2 Implement Doom sound <-> WAV and MUS -> MIDI, then other conversions
-      actually exposed by the reference. Validate rates, sample widths,
-      channels, metadata and malformed input; conversions are explicit and
-      undoable. Expand playback by the registered audio families in section 3.
+  [~] P7.2 Doom DMX sound <-> WAV now matches the reference conversion
+      semantics (PCM 8/16/24/32-bit, A-law/mu-law, stereo downmix, Mac byte
+      order, optional DMX padding) with undoable WAD-tab actions and tests.
+      MUS -> MIDI and the remaining reference conversions, playback and
+      non-DMX families are open.
   [ ] P7.3 Add ENDOOM/ANSI screen preview and editing of characters,
       foreground/background colors and relevant text/paint tools, preserving
       screen attributes and bytes outside the edited area.
@@ -818,6 +836,37 @@ Paths under this project are relative to /mnt/userdata/Repos/fcDoomWadTools/:
             lump_bookmarks (they had been filtered out on save), so P1.5
             bookmarks and P1.6 external editing survive restarts. Existing
             P1.x tests pass; full suite 175 passed, 1 optional-3D skip.
+2026-12-17  Texture-registration follow-up for imported patches. Diagnosed an
+            imported 128x128 patch (WT-01) being present in the WAD but absent
+            from the map editor because classic wall textures require PNAMES
+            and a TEXTURE1/2 definition. Added core/gfx/texture_edit.py with
+            lossless masked/column-field preservation and one-transaction
+            "Add patches to PNAMES" / "Create wall texture from patches"
+            operations, exposed under the shared Wad > Textures menu. Added
+            core and UI regressions proving an imported patch becomes available
+            in the map editor texture chooser and that undo restores the WAD.
+            Full suite 236 passed, 1 optional-3D skip.
+2026-12-17  Asset-import parity pass. Added core/gfx/importing.py (Doom patch/
+            flat and Pillow image sources; patch, flat, indexed/truecolour PNG
+            and alpha-map PNG targets; alpha threshold/colour-key/opaque
+            transparency; nearest/Floyd dithering; PNG grAb/alPh read/write;
+            offset preservation), core/audio.py (SLADE-equivalent WAV <-> DMX
+            sound including padding, Mac byte order and compressed WAV input),
+            core/palette_io.py (raw/JASC/GIMP/CSV/image import and raw/PNG/CSV/
+            JASC/GIMP export) and a batch import/convert dialog with source and
+            converted previews. WAD tab gained SLADE-style file naming, Import
+            Directory, Import Entry Data with offset conflict handling, Convert
+            Selected Graphics, and WAV/Doom-sound conversion actions. Palette
+            viewer uses the new per-palette import/export. The CLI add command
+            gained --convert patch/flat/png/png-rgba/png-alpha/doom-sound with
+            palette, transparency, dithering, offset and flat-size options.
+            Added tests for formats, offsets, transparency, PNG chunks, DMX
+            conversions, palette formats, CLI conversion, Doom sound
+            detection, asset-aware raw export and WAD save/reopen; full suite
+            224 passed, 1 optional-3D skip. Manual check on a locally owned
+            doom.wad converted TITLEPIC, STBAR, TROOA1 and FLOOR0_1 through
+            patch/PNG/flat targets; TROOA1 kept offsets 19,52 and its visible
+            pixels matched after an indexed-PNG round trip.
 2026-12-17  Current-state audit and plan resynchronization. Updated the
             baseline for completed WAD shell work (Save All/Close All, move/
             sort/revert, bookmarks, checksums, text/hex forcing, external text

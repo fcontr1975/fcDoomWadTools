@@ -80,7 +80,9 @@ class FCWadEditor:
         )
 
     def _build_menu(self) -> None:
-        menu_bar = tk.Menu(self.root)
+        menu_bar = tk.Menu(self.root, tearoff=0)
+        self.menu_bar = menu_bar
+        self._map_menu_visible = False
 
         file_menu = tk.Menu(menu_bar, tearoff=0)
         file_menu.add_command(
@@ -234,28 +236,81 @@ class FCWadEditor:
             label="Change Map Element Index...",
             command=self._map_action("change_map_element_index"),
         )
-        menu_bar.add_cascade(label="Map", menu=map_menu)
+        self.map_menu = map_menu
 
         wad_menu = tk.Menu(menu_bar, tearoff=0)
-        wad_menu.add_command(label="Browse Textures...", command=self.open_browser)
-        wad_menu.add_command(label="New Map...", command=self.new_map)
-        wad_menu.add_command(label="Add Lump...", command=self.add_lump)
-        wad_menu.add_command(label="Import Files...", command=self.import_files)
-        wad_menu.add_command(
-            label="Import Lumps From WAD...", command=self.import_from_wad
+        self.wad_convert_menu, self.wad_textures_menu = self._populate_wad_menu(
+            wad_menu
         )
-        wad_menu.add_command(label="Export Selected...", command=self.export_selected)
-        wad_menu.add_separator()
-        wad_menu.add_command(label="Validate WAD", command=self.validate_wad)
-        wad_menu.add_command(
-            label="Reload Base Resources", command=self.reload_resources
-        )
-        menu_bar.add_cascade(label="WAD", menu=wad_menu)
+        self.wad_menu = wad_menu
+        menu_bar.add_cascade(label="Wad", menu=wad_menu)
 
         help_menu = tk.Menu(menu_bar, tearoff=0)
         help_menu.add_command(label="About fcDoomWadTools", command=self.show_about)
         menu_bar.add_cascade(label="Help", menu=help_menu)
         self.root.configure(menu=menu_bar)
+        self._update_map_menu_visibility()
+
+    def _populate_wad_menu(self, menu: tk.Menu) -> tuple[tk.Menu, tk.Menu]:
+        """Fill a menu with the shared Wad commands.
+
+        Returns the Convert and Textures cascade menus so they stay alive.
+        """
+        menu.add_command(label="Browse Textures...", command=self.open_browser)
+        menu.add_command(label="New Map...", command=self.new_map)
+        menu.add_command(label="Run Wad", command=self.run_wad)
+        menu.add_separator()
+        menu.add_command(label="Add Lump...", command=self.add_lump)
+        menu.add_command(label="Import Files...", command=self.import_files)
+        menu.add_command(label="Import Directory...", command=self.import_directory)
+        menu.add_command(
+            label="Import Lumps From Wad...", command=self.import_from_wad
+        )
+        menu.add_command(label="Import Graphic...", command=self.import_graphic)
+        menu.add_command(label="Import Entry Data...", command=self.import_entry_data)
+        convert_menu = tk.Menu(menu, tearoff=0)
+        convert_menu.add_command(
+            label="Convert Selected Graphics...",
+            command=self.convert_graphics,
+        )
+        convert_menu.add_command(
+            label="Convert WAV to Doom Sound",
+            command=self.convert_wav_to_doom_sound,
+        )
+        convert_menu.add_command(
+            label="Convert Doom Sound to WAV",
+            command=self.convert_doom_sound_to_wav,
+        )
+        menu.add_cascade(label="Convert", menu=convert_menu)
+        textures_menu = tk.Menu(menu, tearoff=0)
+        textures_menu.add_command(
+            label="Create Wall Texture from Selected Patches",
+            command=self.create_wall_textures,
+        )
+        textures_menu.add_command(
+            label="Add Selected Patches to PNAMES",
+            command=self.add_patches_to_pnames,
+        )
+        menu.add_cascade(label="Textures", menu=textures_menu)
+        menu.add_command(label="Export Selected...", command=self.export_selected)
+        menu.add_separator()
+        menu.add_command(label="Validate Wad", command=self.validate_wad)
+        menu.add_command(
+            label="Reload Base Resources", command=self.reload_resources
+        )
+        return convert_menu, textures_menu
+
+    def _update_map_menu_visibility(self) -> None:
+        tab = self.active_tab()
+        show = isinstance(tab, (MapTab, Map3DTab))
+        if show and not self._map_menu_visible:
+            self.menu_bar.insert_cascade(
+                2, label="Map", menu=self.map_menu
+            )
+            self._map_menu_visible = True
+        elif not show and self._map_menu_visible:
+            self.menu_bar.delete(2)
+            self._map_menu_visible = False
 
     def _bind_shortcuts(self) -> None:
         self.root.bind_class("TNotebook", "<Control-Tab>", lambda _event: None)
@@ -361,6 +416,7 @@ class FCWadEditor:
             self.wad_tabs.append(widget)
         self.notebook.select(tab_id)
         self.refresh_tab_title(widget)
+        self._update_map_menu_visibility()
         return tab_id
 
     def _tab_widget(self, tab_id: str) -> Optional[tk.Widget]:
@@ -473,6 +529,7 @@ class FCWadEditor:
             self.refresh_tab_title(active)
         else:
             self.root.title("fcDoomWadTools - Doom WAD Editor")
+        self._update_map_menu_visibility()
 
     def close_active_tab(self, _event=None) -> str:
         selected = self.notebook.select()
@@ -492,6 +549,9 @@ class FCWadEditor:
         if active is not None:
             self.refresh_tab_title(active)
         self._update_edit_state()
+        self._update_map_menu_visibility()
+        if isinstance(active, Map3DTab):
+            active.auto_capture_mouse()
 
     def _update_edit_state(self) -> None:
         tab = self.active_tab()
@@ -529,10 +589,7 @@ class FCWadEditor:
         if not tab_id:
             return
         self.notebook.select(tab_id)
-        try:
-            self._tab_menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            self._tab_menu.grab_release()
+        self._tab_menu.tk_popup(event.x_root, event.y_root)
 
     # ------------------------------------------------------------------- files
 
@@ -1063,15 +1120,62 @@ class FCWadEditor:
         if isinstance(wad_tab, WadTab):
             wad_tab.import_files()
 
+    def import_directory(self) -> None:
+        wad_tab = self.active_wad_tab()
+        if isinstance(wad_tab, WadTab):
+            wad_tab.import_directory()
+
     def import_from_wad(self) -> None:
         wad_tab = self.active_wad_tab()
         if isinstance(wad_tab, WadTab):
             wad_tab.import_from_wad()
 
+    def import_graphic(self) -> None:
+        wad_tab = self.active_wad_tab()
+        if isinstance(wad_tab, WadTab):
+            wad_tab.import_graphic()
+
+    def import_entry_data(self) -> None:
+        wad_tab = self.active_wad_tab()
+        if isinstance(wad_tab, WadTab):
+            wad_tab.import_entry_data()
+
+    def convert_graphics(self) -> None:
+        wad_tab = self.active_wad_tab()
+        if isinstance(wad_tab, WadTab):
+            wad_tab.convert_graphics()
+
+    def create_wall_textures(self) -> None:
+        wad_tab = self.active_wad_tab()
+        if isinstance(wad_tab, WadTab):
+            wad_tab.create_wall_textures()
+
+    def add_patches_to_pnames(self) -> None:
+        wad_tab = self.active_wad_tab()
+        if isinstance(wad_tab, WadTab):
+            wad_tab.add_patches_to_pnames()
+
+    def convert_wav_to_doom_sound(self) -> None:
+        wad_tab = self.active_wad_tab()
+        if isinstance(wad_tab, WadTab):
+            wad_tab.convert_wav_to_doom_sound()
+
+    def convert_doom_sound_to_wav(self) -> None:
+        wad_tab = self.active_wad_tab()
+        if isinstance(wad_tab, WadTab):
+            wad_tab.convert_doom_sound_to_wav()
+
     def export_selected(self) -> None:
         wad_tab = self.active_wad_tab()
         if isinstance(wad_tab, WadTab):
             wad_tab.export_selected()
+
+    def run_wad(self) -> None:
+        wad_tab = self.active_wad_tab()
+        if isinstance(wad_tab, WadTab):
+            wad_tab.run_wad()
+        else:
+            self.set_status("Open a WAD before running it")
 
     def validate_wad(self) -> None:
         wad_tab = self.active_wad_tab()

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Dict, Optional, Tuple
 
@@ -21,6 +21,7 @@ class KeyAction:
     handler: Optional[str] = None
     args: Tuple[object, ...] = ()
     target: Optional[str] = None
+    group: Optional[str] = None
 
 
 def _a(action_id, label, context, default=None, handler=None, args=(), target=None):
@@ -212,8 +213,66 @@ for _digit, _number in zip("1234567890", range(1, 11)):
     _ACTIONS.append(_a(f"map2d.assign_group_{_number}", f"Assign group {_number}", "map2d", f"Ctrl+{_digit}"))
     _ACTIONS.append(_a(f"map2d.clear_group_{_number}", f"Clear group {_number}", "map2d", f"Ctrl+Shift+{_digit}"))
 
+# Actions that mean the same thing in the 2D and 3D map views share a single
+# binding. This prevents one mode from keeping a stale default after the other
+# mode's key was changed.
+_GROUP_ASSIGNMENTS = {
+    "map2d.clear_selection": "clear_selection",
+    "visual.clear_selection": "clear_selection",
+    "map2d.highlight": "highlight",
+    "visual.highlight": "highlight",
+    "map2d.full_brightness": "full_brightness",
+    "visual.full_brightness": "full_brightness",
+    "map2d.undo": "map_undo",
+    "visual.undo": "map_undo",
+    "map2d.redo": "map_redo",
+    "visual.redo": "map_redo",
+    "map2d.copy_properties": "copy_properties",
+    "visual.copy_properties": "copy_properties",
+    "map2d.paste_properties": "paste_properties",
+    "visual.paste_properties": "paste_properties",
+    "map2d.coordinates": "go_to_coordinates",
+    "visual.go_to_coordinates": "go_to_coordinates",
+    "map2d.test_position": "test_position",
+    "visual.test_position": "test_position",
+}
+_ACTIONS = [
+    replace(action, group=_GROUP_ASSIGNMENTS[action.action_id])
+    if action.action_id in _GROUP_ASSIGNMENTS
+    else action
+    for action in _ACTIONS
+]
+
 KEY_ACTIONS: Tuple[KeyAction, ...] = tuple(_ACTIONS)
 ACTION_BY_ID: Dict[str, KeyAction] = {action.action_id: action for action in KEY_ACTIONS}
+
+_GROUP_MEMBER_LISTS: Dict[str, list] = {}
+for _action in KEY_ACTIONS:
+    if _action.group:
+        _GROUP_MEMBER_LISTS.setdefault(_action.group, []).append(_action)
+GROUP_MEMBERS: Dict[str, Tuple[KeyAction, ...]] = {
+    group: tuple(members) for group, members in _GROUP_MEMBER_LISTS.items()
+}
+GROUP_CANONICAL: Dict[str, KeyAction] = {
+    group: members[0] for group, members in GROUP_MEMBERS.items()
+}
+GROUP_DEFAULT: Dict[str, str] = {}
+
+
+def resolve_binding(action: KeyAction, stored: dict) -> str:
+    """Resolve the effective chord for an action from stored overrides."""
+    if action.group:
+        canonical = GROUP_CANONICAL[action.group]
+        value = stored.get(canonical.action_id)
+        if isinstance(value, str):
+            return normalize_chord(value)
+        for member in GROUP_MEMBERS[action.group]:
+            value = stored.get(member.action_id)
+            if isinstance(value, str):
+                return normalize_chord(value)
+        return GROUP_DEFAULT[action.group]
+    value = stored.get(action.action_id, action.default or "")
+    return normalize_chord(value) if isinstance(value, str) else ""
 
 
 def _split_chord(chord: str) -> Optional[Tuple[Tuple[str, ...], str]]:
@@ -241,6 +300,15 @@ def normalize_chord(chord: str) -> str:
         return ""
     modifiers, key = parsed
     return "+".join((*modifiers, key))
+
+
+for _group, _members in GROUP_MEMBERS.items():
+    for _member in _members:
+        if _member.default:
+            GROUP_DEFAULT[_group] = normalize_chord(_member.default)
+            break
+    else:
+        GROUP_DEFAULT[_group] = ""
 
 
 def chord_from_event(event) -> str:
@@ -309,17 +377,23 @@ class KeyBindingManager:
     def __init__(self, prefs) -> None:
         self.prefs = prefs
 
-    def binding_for(self, action: KeyAction) -> str:
+    def _stored(self) -> dict:
         stored = self.prefs.get("keybinds", {})
-        if not isinstance(stored, dict):
-            stored = {}
-        value = stored.get(action.action_id, action.default or "")
-        return normalize_chord(value) if isinstance(value, str) else ""
+        return stored if isinstance(stored, dict) else {}
+
+    def binding_for(self, action: KeyAction) -> str:
+        return resolve_binding(action, self._stored())
 
     def action_for_event(self, event, context: str) -> Optional[KeyAction]:
         chord = chord_from_event(event)
         if not chord:
             return None
+        # Shared 2D/3D actions take precedence over mode-specific actions so a
+        # binding made in one map view is honoured in the other.
+        for action in KEY_ACTIONS:
+            if action.context == context and action.group:
+                if self.binding_for(action) == chord:
+                    return action
         for action in KEY_ACTIONS:
             if action.context == context and self.binding_for(action) == chord:
                 return action
@@ -343,13 +417,16 @@ class KeyBindingManager:
         chord = chord_from_event(event)
         if not chord:
             return False
-        return any(
-            action.context == context
-            and action.default is not None
-            and normalize_chord(action.default) == chord
-            and self.binding_for(action) != chord
-            for action in KEY_ACTIONS
-        )
+        for action in KEY_ACTIONS:
+            if action.context != context:
+                continue
+            if action.group:
+                default = GROUP_DEFAULT[action.group]
+            else:
+                default = normalize_chord(action.default or "")
+            if default and default == chord and self.binding_for(action) != chord:
+                return True
+        return False
 
     def translate_event(self, event, context: str):
         action = self.action_for_event(event, context)

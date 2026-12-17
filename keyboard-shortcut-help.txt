@@ -382,6 +382,10 @@ PLANNED OR UDB-ONLY SHORTCUTS NOT ACTIVE HERE
                                by V/L/S/T and 1-0 selection groups.
     [OK]   Preferences > Keyboard Shortcuts rebinds all registered actions;
       current saved profile uses WASD, Reset to Defaults uses UDB ESDF.
+      Actions that mean the same thing in 2D and 3D (Clear Selection,
+      Highlight, Full Brightness, Undo/Redo, Copy/Paste properties, Go to
+      coordinates, Test from position) share one "2D Map / 3D Visual Mode"
+      binding, so changing it affects both map views.
   [PLAN] Ctrl+Alt+A            Fit textures (visual mode).
   [PLAN] Ctrl+Shift+L          Point things away from the cursor.
   [PLAN] Ctrl+Shift+V          Paste properties with options.

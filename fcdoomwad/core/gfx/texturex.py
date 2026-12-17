@@ -26,6 +26,8 @@ class TextureDef:
     width: int
     height: int
     patches: List[PatchRef] = field(default_factory=list)
+    masked: int = 0
+    column_dir: int = 0
 
 
 @dataclass
@@ -76,7 +78,7 @@ def parse_texture_definitions(data: bytes) -> List[TextureDef]:
         offset = struct.unpack_from("<i", data, 4 + texture_index * 4)[0]
         if offset < 0 or offset + 22 > len(data):
             raise GfxError(f"Texture {texture_index} header is out of bounds")
-        raw_name, _masked, width, height, _columndir, patch_count = struct.unpack_from(
+        raw_name, masked, width, height, column_dir, patch_count = struct.unpack_from(
             "<8sIHHIH", data, offset
         )
         patches_offset = offset + 22
@@ -97,6 +99,8 @@ def parse_texture_definitions(data: bytes) -> List[TextureDef]:
                 width=width,
                 height=height,
                 patches=patches,
+                masked=masked,
+                column_dir=column_dir,
             )
         )
     return textures
@@ -121,10 +125,10 @@ def build_texture_definitions(textures: Sequence[TextureDef]) -> bytes:
             struct.pack(
                 "<8sIHHIH",
                 encode_lump_name(texture.name),
-                0,
+                texture.masked,
                 texture.width,
                 texture.height,
-                0,
+                texture.column_dir,
                 len(texture.patches),
             )
             + patches

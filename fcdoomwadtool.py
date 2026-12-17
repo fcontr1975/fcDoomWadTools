@@ -16,12 +16,80 @@ import argparse
 import sys
 from pathlib import Path
 
+from fcdoomwad.core.audio import wav_to_doom_sound
 from fcdoomwad.core.detect import detect_lump
+from fcdoomwad.core.gfx.importing import (
+    FLAT,
+    PATCH,
+    PNG,
+    PNG_ALPHA,
+    PNG_TRUECOLOUR,
+    DITHER_FLOYD,
+    DITHER_NEAREST,
+    TRANSPARENCY_ALPHA,
+    TRANSPARENCY_COLOUR,
+    TRANSPARENCY_NONE,
+    convert_source,
+    load_source_image,
+)
 from fcdoomwad.core.maps.io_doom import read_doom_map
 from fcdoomwad.core.maps.mapgroup import detect_map_groups
 from fcdoomwad.core.namespaces import compute_namespaces, namespace_label
-from fcdoomwad.core.wad import Lump, WadFile
-from fcdoomwad.errors import WadError
+from fcdoomwad.core.palette import PaletteSet
+from fcdoomwad.core.wad import Lump, WadFile, lump_name_from_filename
+from fcdoomwad.errors import FCError, GfxError, WadError
+
+_CONVERT_TARGETS = {
+    "patch": PATCH,
+    "flat": FLAT,
+    "png": PNG,
+    "png-rgba": PNG_TRUECOLOUR,
+    "png-alpha": PNG_ALPHA,
+    "doom-sound": "doom-sound",
+}
+
+
+def _read_playpal(path: str) -> bytes:
+    source = Path(path)
+    if source.suffix.lower() == ".wad":
+        wad = WadFile.load(source)
+        index = wad.find_lump("PLAYPAL")
+        if index < 0:
+            raise WadError(f"No PLAYPAL lump in {source}")
+        return wad.lumps[index].data
+    data = source.read_bytes()
+    if data.startswith(b"\x89PNG"):
+        from fcdoomwad.core.palette_io import load_palette_file
+
+        colors = load_palette_file(data)
+        palette = PaletteSet([colors])
+        return palette.to_playpal_bytes()
+    return data
+
+
+def _cli_palettes(wad: WadFile, args) -> PaletteSet:
+    if getattr(args, "playpal", None):
+        return PaletteSet.from_playpal(_read_playpal(args.playpal))
+    for source in [wad, *getattr(args, "base_wads", [])]:
+        if isinstance(source, WadFile):
+            index = source.find_lump("PLAYPAL")
+            if index >= 0:
+                try:
+                    return PaletteSet.from_playpal(source.lumps[index].data)
+                except GfxError:
+                    continue
+        else:
+            try:
+                other = WadFile.load(source)
+            except (WadError, OSError):
+                continue
+            index = other.find_lump("PLAYPAL")
+            if index >= 0:
+                try:
+                    return PaletteSet.from_playpal(other.lumps[index].data)
+                except GfxError:
+                    continue
+    return PaletteSet.fallback()
 
 
 def cmd_list(args) -> int:
@@ -140,10 +208,29 @@ def cmd_add(args) -> int:
         )
         return 1
     payload = Path(args.file).read_bytes()
+    target = _CONVERT_TARGETS.get(args.convert) if args.convert else None
+    if target == "doom-sound":
+        payload = wav_to_doom_sound(payload, dmx_padding=not args.no_dmx_padding)
+    elif target:
+        palettes = _cli_palettes(wad, args)
+        source = load_source_image(payload, palettes)
+        colour_key = tuple(args.colour_key)
+        payload = convert_source(
+            source,
+            target,
+            palettes,
+            palette_index=args.palette,
+            transparency=args.transparency,
+            alpha_threshold=args.alpha_threshold,
+            colour_key=colour_key,
+            dither=args.dither,
+            offsets=tuple(args.offset) if args.offset else None,
+            flat_size=tuple(args.flat_size),
+        )
     if args.name:
         name = args.name
     else:
-        name = Path(args.file).stem
+        name = lump_name_from_filename(args.file)
     index = wad.insert_lumps(len(wad.lumps), [Lump.create(name, payload)], "CLI add")
     wad.save(create_backup=True)
     print(f"Added {wad.lumps[index].name} ({len(payload)} bytes) at index {index}")
@@ -197,8 +284,74 @@ def build_parser() -> argparse.ArgumentParser:
     p_add = sub.add_parser("add", help="append a file as a lump and save")
     p_add.add_argument("wad")
     p_add.add_argument("file")
-    p_add.add_argument("name", nargs="?", help="lump name (default: file stem)")
+    p_add.add_argument(
+        "name", nargs="?", help="lump name (default: SLADE-style file name)"
+    )
     p_add.add_argument("--force", action="store_true", help="allow modifying an IWAD")
+    p_add.add_argument(
+        "--convert",
+        choices=sorted(_CONVERT_TARGETS),
+        help="convert the source asset before importing",
+    )
+    p_add.add_argument(
+        "--palette", type=int, default=0, help="PLAYPAL index for conversion"
+    )
+    p_add.add_argument(
+        "--playpal", help="WAD or PAL file providing the conversion palette"
+    )
+    p_add.add_argument(
+        "--base-wad",
+        dest="base_wads",
+        action="append",
+        default=[],
+        help="additional WAD to search for PLAYPAL (repeatable)",
+    )
+    p_add.add_argument(
+        "--transparency",
+        choices=[
+            TRANSPARENCY_ALPHA,
+            TRANSPARENCY_COLOUR,
+            TRANSPARENCY_NONE,
+        ],
+        default=TRANSPARENCY_ALPHA,
+        help="image transparency source",
+    )
+    p_add.add_argument(
+        "--alpha-threshold", type=int, default=128, help="alpha cutoff (0-255)"
+    )
+    p_add.add_argument(
+        "--colour-key",
+        type=int,
+        nargs=3,
+        default=[0, 255, 0],
+        metavar=("R", "G", "B"),
+        help="transparent colour for --transparency colour",
+    )
+    p_add.add_argument(
+        "--dither",
+        choices=[DITHER_NEAREST, DITHER_FLOYD],
+        default=DITHER_NEAREST,
+    )
+    p_add.add_argument(
+        "--offset",
+        type=int,
+        nargs=2,
+        metavar=("X", "Y"),
+        help="patch/PNG offsets",
+    )
+    p_add.add_argument(
+        "--flat-size",
+        type=int,
+        nargs=2,
+        default=[64, 64],
+        metavar=("W", "H"),
+        help="target flat dimensions",
+    )
+    p_add.add_argument(
+        "--no-dmx-padding",
+        action="store_true",
+        help="do not add the original DMX 16+16 sample padding",
+    )
     p_add.set_defaults(func=cmd_add)
 
     p_create = sub.add_parser("create", help="create an empty WAD")
@@ -213,7 +366,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (WadError, OSError) as exc:
+    except (FCError, OSError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 

@@ -316,6 +316,7 @@ class MapTab(ViewerTab):
         self._props_generation = 0
         self._props_host_frame = None
         self._props_dialog = None
+        self.on_property_dialog_closed: Optional[Callable[[], None]] = None
         self._thing_preview_photo = None
         self._thing_preview_cache: Dict[int, Image.Image] = {}
         self._map_listeners: List[Callable[[MapSet], None]] = []
@@ -2563,13 +2564,13 @@ class MapTab(ViewerTab):
             event, "map2d"
         )
         if action is None:
+            if self.editor.keybindings.is_unbound_default(event, "map2d"):
+                return "break"
             global_action = self.editor.keybindings.action_for_event(
                 event, "global"
             )
             if global_action is not None:
                 self.editor.invoke_key_action(global_action)
-                return "break"
-            if self.editor.keybindings.is_unbound_default(event, "map2d"):
                 return "break"
         elif action.handler is not None:
             handler = getattr(self, action.handler, None)
@@ -6626,6 +6627,10 @@ class MapTab(ViewerTab):
                 pass
         if self.winfo_exists():
             self._populate_properties()
+        callback = self.on_property_dialog_closed
+        self.on_property_dialog_closed = None
+        if callback is not None:
+            callback()
 
     def open_property_dialog(self) -> None:
         if not self.selected:

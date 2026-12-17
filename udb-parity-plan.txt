@@ -131,6 +131,10 @@ Global UI (fcdoomwad/ui/app.py):
   - A single action table in `ui/actions.py` drives global, 2D and 3D key
     dispatch. Preferences > Keyboard Shortcuts captures and persists bindings;
     conflicts within a context are rejected. Reset restores UDB defaults.
+    Actions with identical 2D/3D meaning (clear selection, highlight, full
+    brightness, map undo/redo, copy/paste properties, go-to coordinates and
+    test-from-position) share one binding shown as a combined
+    "2D Map / 3D Visual Mode" row, so rebinding in one view changes both.
   - Global app shortcuts route by active tab and respect text-entry focus.
   - UDB ESDF movement and W mouse-capture remain the reset defaults. The
     current options.cfg profile rebinds movement to WASD, capture to Escape,
@@ -871,6 +875,21 @@ R8. Existing tests encode old behaviour (green sector fill, bracket direction,
             Cleanup on a read-only MAP18 clone removed two unused vertices and
             found no duplicate linedefs. Full suite passes; real-map visual
             retest remains pending.
+2026-12-17  Unified shared 2D/3D action bindings. Clear Selection, Highlight,
+            Full Brightness, map Undo/Redo, Copy/Paste properties, Go to
+            coordinates and Test from position now resolve from one grouped
+            binding across both map views; the shortcut editor shows a single
+            "2D Map / 3D Visual Mode" row, migrates legacy per-mode overrides,
+            and still rejects conflicts in either affected context. Shared
+            bindings take precedence over a conflicting mode-specific chord
+            (the active profile had Clear Selection=Q and 3D auto-align=Q).
+            Map3D now blocks the stale C default after Clear Selection moves,
+            and Q drives the 3D clear-selection handler. Shared map Undo/Redo
+            also keeps Ctrl+Z/Ctrl+Y as its default while allowing one rebind
+            for both views, and context-specific unbound defaults now take
+            precedence over global fallbacks. Added manager, dialog and 3D
+            key-dispatch regressions; full suite 245 passed, 1 optional-3D
+            skip.
 2026-12-16  Added a Preferences > Keyboard Shortcuts editor for registered
             global, 2D and 3D actions, including menu-only functions. Bindings
             persist in options.cfg; Reset to Defaults restores UDB chords. The
