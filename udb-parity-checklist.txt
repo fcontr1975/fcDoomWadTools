@@ -1,0 +1,65 @@
+UDB PARITY MANUAL CHECKLIST
+===========================
+
+Purpose: side-by-side manual verification of fcDoomWadTools against Ultimate
+Doom Builder on a real PWAD. Recreated after the 2026-12-16 deletion incident;
+automated coverage lives in tests/test_udb_parity.py, tests/manual/ is optional.
+
+Test map: test-assets/mmm-combo.wad, MAP18 (restored from the user's Doom
+folder), plus a freshly drawn test map. Use the saved WASD profile.
+
+2D VIEW AND NAVIGATION
+  [ ] Open a map, verify grid, map bounds cross and fit-on-open.
+  [ ] Mouse wheel zooms at the cursor; Space+drag pans; Home refits.
+  [ ] [ and ] step through 1,2,4,...,1024 grid sizes.
+  [ ] Dynamic grid and 64-unit major grid accents match UDB.
+  [ ] Hover highlight follows the nearest element; H toggles highlighting.
+  [ ] Normal/Brightness/Floor Textures/Ceiling Textures view modes render.
+  [ ] Very large map pan/zoom remains responsive.
+
+2D SELECTION
+  [ ] LMB selects clicked element; LMB on empty space clears selection.
+  [ ] LMB on an already-selected element keeps it selected.
+  [ ] Shift adds, Ctrl subtracts, Ctrl+Shift intersects marquee results.
+  [ ] MMB paint selection works; Alt inverts synchronized things inclusion.
+  [ ] Clicking a containing sector selects only that sector, not its holes.
+  [ ] Selected sectors are shaded and all boundary linedefs highlight.
+
+2D EDITING
+  [ ] Right click selects without opening a duplicate properties dialog.
+  [ ] Right drag moves selection; grid/geometry snap modifiers match UDB.
+  [ ] Right click on empty space inserts/draws per AutoDrawOnEdit.
+  [ ] Ctrl+RMB on a highlighted vertex starts a line from that vertex.
+  [ ] V/L/S/T modes switch via configurable shortcuts (default V/L/S/T).
+  [ ] Insert/Delete/Backspace add, delete and dissolve correctly.
+  [ ] Draw line chains, rectangle, ellipse, curve and grid, then undo each.
+  [ ] Make Sector (M) works for closed selections and rejects open ones.
+  [ ] Make Sector preserves enclosed sectors and repairs their back sides.
+  [ ] Map > Repair Sectors rebuilds nested sector ownership and undoes.
+  [ ] Map > Cleanup Loose Geometry merges duplicates and is one undo step.
+  [ ] Map > Map Analysis reports and fixes sidedef/reference problems.
+  [ ] Linedef flags/special/tag/textures and sector properties auto-apply.
+  [ ] Thing type names, sprite preview and flag checkboxes are correct.
+  [ ] Geometry copy/cut/paste and Edit Selection commit as single undos.
+  [ ] Save Map, reopen WAD and verify edits persist with nodes preserved.
+
+3D VISUAL MODE
+  [ ] W opens visual mode; Escape captures/releases the mouse.
+  [ ] WASD moves (W forward, S back, A left, D right), Shift runs.
+  [ ] Mouse look pitch clamps; free-fly movement follows full look direction.
+  [ ] Textured walls, flats, sky and things render with correct alignment.
+  [ ] Textureless/unresolved walls are magenta with a black outline.
+  [ ] LMB picks surfaces/things; highlight color/alpha controls apply.
+  [ ] Texture/flat chooser, height/light edits and unpegged toggles work.
+  [ ] Texture offset copy/paste and auto-align shortcuts work.
+  [ ] Thing visibility cycle, look-through and delete/insert work.
+  [ ] 2D edits update 3D immediately without resetting the camera.
+  [ ] Build Nodes with the configured builder, then test in a source port.
+
+WAD/ARCHIVE AND SHELL
+  [ ] Open two WADs; copy/paste and drag-reorder lumps between them.
+  [ ] Text, image, palette and hex viewers open and save back correctly.
+  [ ] Run .WAD launches the configured game with resources and current WAD.
+  [ ] Preferences, keyboard rebinding and Reset to Defaults persist.
+  [ ] Save/Save All, backups and unsaved-close prompts behave safely.
+  [ ] Undo history, bookmarks and external editor round-trip.

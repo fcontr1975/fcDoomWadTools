@@ -1,0 +1,1973 @@
+{
+  "source": "Generated from Ultimate Doom Builder Doom/Doom II thing configuration includes",
+  "things": {
+    "1": {
+      "name": "Player 1 Start",
+      "class_name": "$Player1Start",
+      "sprite": "PLAYA2A8",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 56,
+      "color": [
+        80,
+        255,
+        80
+      ],
+      "group": "Player Starts",
+      "decoration": false,
+      "angle": true
+    },
+    "2": {
+      "name": "Player 2 Start",
+      "class_name": "$Player2Start",
+      "sprite": "PLAYA2A8",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 56,
+      "color": [
+        80,
+        255,
+        80
+      ],
+      "group": "Player Starts",
+      "decoration": false,
+      "angle": true
+    },
+    "3": {
+      "name": "Player 3 Start",
+      "class_name": "$Player3Start",
+      "sprite": "PLAYA2A8",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 56,
+      "color": [
+        80,
+        255,
+        80
+      ],
+      "group": "Player Starts",
+      "decoration": false,
+      "angle": true
+    },
+    "4": {
+      "name": "Player 4 Start",
+      "class_name": "$Player4Start",
+      "sprite": "PLAYA2A8",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 56,
+      "color": [
+        80,
+        255,
+        80
+      ],
+      "group": "Player Starts",
+      "decoration": false,
+      "angle": true
+    },
+    "5": {
+      "name": "Blue keycard",
+      "class_name": "BlueCard",
+      "sprite": "BKEYA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        80,
+        255
+      ],
+      "group": "Keys",
+      "decoration": false,
+      "angle": true
+    },
+    "6": {
+      "name": "Yellow keycard",
+      "class_name": "YellowCard",
+      "sprite": "YKEYA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        80,
+        255
+      ],
+      "group": "Keys",
+      "decoration": false,
+      "angle": true
+    },
+    "7": {
+      "name": "Spider Mastermind",
+      "class_name": "SpiderMastermind",
+      "sprite": "SPIDG2G8",
+      "radius": 128,
+      "display_radius": 128,
+      "height": 100,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "8": {
+      "name": "Backpack",
+      "class_name": "Backpack",
+      "sprite": "BPAKA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        160,
+        100,
+        40
+      ],
+      "group": "Ammunition",
+      "decoration": false,
+      "angle": true
+    },
+    "9": {
+      "name": "Former Sergeant",
+      "class_name": "ShotgunGuy",
+      "sprite": "SPOSA2A8",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "10": {
+      "name": "Bloody mess 1",
+      "class_name": "GibbedMarine",
+      "sprite": "PLAYW0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "11": {
+      "name": "Player Deathmatch Start",
+      "class_name": "$DeathmatchStart",
+      "sprite": "PLAYF1",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 56,
+      "color": [
+        80,
+        255,
+        80
+      ],
+      "group": "Player Starts",
+      "decoration": false,
+      "angle": true
+    },
+    "12": {
+      "name": "Bloody mess 2",
+      "class_name": "GibbedMarineExtra",
+      "sprite": "PLAYW0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "13": {
+      "name": "Red keycard",
+      "class_name": "RedCard",
+      "sprite": "RKEYA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        80,
+        255
+      ],
+      "group": "Keys",
+      "decoration": false,
+      "angle": true
+    },
+    "14": {
+      "name": "Teleport Destination",
+      "class_name": "TeleportDest",
+      "sprite": "TFOGB0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 56,
+      "color": [
+        0,
+        200,
+        0
+      ],
+      "group": "Teleports",
+      "decoration": false,
+      "angle": true
+    },
+    "15": {
+      "name": "Dead player",
+      "class_name": "DeadMarine",
+      "sprite": "PLAYN0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "16": {
+      "name": "Cyberdemon",
+      "class_name": "Cyberdemon",
+      "sprite": "CYBRA2",
+      "radius": 40,
+      "display_radius": 40,
+      "height": 110,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "17": {
+      "name": "Cell charge pack",
+      "class_name": "CellPack",
+      "sprite": "CELPA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 25,
+      "color": [
+        160,
+        100,
+        40
+      ],
+      "group": "Ammunition",
+      "decoration": false,
+      "angle": true
+    },
+    "18": {
+      "name": "Dead former human",
+      "class_name": "DeadZombieMan",
+      "sprite": "POSSL0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "19": {
+      "name": "Dead former sergeant",
+      "class_name": "DeadShotgunGuy",
+      "sprite": "SPOSL0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "20": {
+      "name": "Dead imp",
+      "class_name": "DeadDoomImp",
+      "sprite": "TROOM0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "21": {
+      "name": "Dead demon",
+      "class_name": "DeadDemon",
+      "sprite": "SARGN0",
+      "radius": 30,
+      "display_radius": 30,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "22": {
+      "name": "Dead cacodemon",
+      "class_name": "DeadCacodemon",
+      "sprite": "HEADL0",
+      "radius": 31,
+      "display_radius": 31,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "23": {
+      "name": "Dead lost soul",
+      "class_name": "DeadLostSoul",
+      "sprite": "",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "24": {
+      "name": "Pool of blood and bones",
+      "class_name": "Gibs",
+      "sprite": "POL5A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "25": {
+      "name": "Impaled human",
+      "class_name": "DeadStick",
+      "sprite": "POL1A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "26": {
+      "name": "Twitching impaled human",
+      "class_name": "LiveStick",
+      "sprite": "POL6A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "27": {
+      "name": "Skull on a pole",
+      "class_name": "HeadOnAStick",
+      "sprite": "POL4A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "28": {
+      "name": "5 skulls shish kebob",
+      "class_name": "HeadsOnAStick",
+      "sprite": "POL2A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "29": {
+      "name": "Pile of skulls and candles",
+      "class_name": "HeadCandles",
+      "sprite": "POL3A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "30": {
+      "name": "Tall green pillar",
+      "class_name": "TallGreenColumn",
+      "sprite": "COL1A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "31": {
+      "name": "Short green pillar",
+      "class_name": "ShortGreenColumn",
+      "sprite": "COL2A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "32": {
+      "name": "Tall red pillar",
+      "class_name": "TallRedColumn",
+      "sprite": "COL3A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "33": {
+      "name": "Short red pillar",
+      "class_name": "ShortRedColumn",
+      "sprite": "COL4A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "34": {
+      "name": "Candle",
+      "class_name": "Candlestick",
+      "sprite": "CANDA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "35": {
+      "name": "Candelabra",
+      "class_name": "Candelabra",
+      "sprite": "CBRAA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "36": {
+      "name": "Short green pillar (beating heart)",
+      "class_name": "HeartColumn",
+      "sprite": "COL5A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "37": {
+      "name": "Short red pillar (skull)",
+      "class_name": "SkullColumn",
+      "sprite": "COL6A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "38": {
+      "name": "Red skullkey",
+      "class_name": "RedSkull",
+      "sprite": "RSKUB0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        80,
+        255
+      ],
+      "group": "Keys",
+      "decoration": false,
+      "angle": true
+    },
+    "39": {
+      "name": "Yellow skullkey",
+      "class_name": "YellowSkull",
+      "sprite": "YSKUB0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        80,
+        255
+      ],
+      "group": "Keys",
+      "decoration": false,
+      "angle": true
+    },
+    "40": {
+      "name": "Blue skullkey",
+      "class_name": "BlueSkull",
+      "sprite": "BSKUB0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        255,
+        80,
+        255
+      ],
+      "group": "Keys",
+      "decoration": false,
+      "angle": true
+    },
+    "41": {
+      "name": "Evil Eye",
+      "class_name": "EvilEye",
+      "sprite": "CEYEA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "42": {
+      "name": "Floating skull rock",
+      "class_name": "FloatingSkull",
+      "sprite": "FSKUA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "43": {
+      "name": "Gray tree",
+      "class_name": "TorchTree",
+      "sprite": "TRE1A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "44": {
+      "name": "Tall blue firestick",
+      "class_name": "BlueTorch",
+      "sprite": "TBLUA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "45": {
+      "name": "Tall green firestick",
+      "class_name": "GreenTorch",
+      "sprite": "TGRNA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "46": {
+      "name": "Tall red firestick",
+      "class_name": "RedTorch",
+      "sprite": "TREDA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "47": {
+      "name": "Stalagmite",
+      "class_name": "Stalagtite",
+      "sprite": "SMITA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "48": {
+      "name": "Tall techno pillar",
+      "class_name": "TechPillar",
+      "sprite": "ELECA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "49": {
+      "name": "Hanging victim, twitching (blocking)",
+      "class_name": "BloodyTwitch",
+      "sprite": "GOR1A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 68,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "50": {
+      "name": "Hanging victim, arms out (blocking)",
+      "class_name": "Meat2",
+      "sprite": "GOR2A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 84,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "51": {
+      "name": "Hanging victim, 1-legged (blocking)",
+      "class_name": "HangingCorpse",
+      "sprite": "GOR3A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 84,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "52": {
+      "name": "Hanging pair of legs (blocking)",
+      "class_name": "Meat4",
+      "sprite": "GOR4A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 68,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "53": {
+      "name": "Hanging leg (blocking)",
+      "class_name": "Meat5",
+      "sprite": "GOR5A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 52,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "54": {
+      "name": "Large brown tree",
+      "class_name": "BigTree",
+      "sprite": "TRE2A0",
+      "radius": 32,
+      "display_radius": 32,
+      "height": 20,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "55": {
+      "name": "Short blue firestick",
+      "class_name": "ShortBlueTorch",
+      "sprite": "SMBTA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "56": {
+      "name": "Short green firestick",
+      "class_name": "ShortGreenTorch",
+      "sprite": "SMGTA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "57": {
+      "name": "Short red firestick",
+      "class_name": "ShortRedTorch",
+      "sprite": "SMRTA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "58": {
+      "name": "Spectre",
+      "class_name": "Spectre",
+      "sprite": "SARGF1",
+      "radius": 30,
+      "display_radius": 30,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "59": {
+      "name": "Hanging victim, arms out",
+      "class_name": "NonsolidMeat2",
+      "sprite": "GOR2A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 84,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "60": {
+      "name": "Hanging pair of legs",
+      "class_name": "NonsolidMeat4",
+      "sprite": "GOR4A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 68,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "61": {
+      "name": "Hanging victim, 1-legged",
+      "class_name": "NonsolidMeat3",
+      "sprite": "GOR3A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 52,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "62": {
+      "name": "Hanging leg",
+      "class_name": "NonsolidMeat5",
+      "sprite": "GOR5A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 52,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "63": {
+      "name": "Hanging victim, twitching",
+      "class_name": "NonsolidTwitch",
+      "sprite": "GOR1A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 68,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "64": {
+      "name": "Archvile",
+      "class_name": "Archvile",
+      "sprite": "VILEA2D8",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "65": {
+      "name": "Chaingunner",
+      "class_name": "ChaingunGuy",
+      "sprite": "CPOSA2",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "66": {
+      "name": "Revenant",
+      "class_name": "Revenant",
+      "sprite": "SKELA2D8",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "67": {
+      "name": "Mancubus",
+      "class_name": "Fatso",
+      "sprite": "FATTC2C8",
+      "radius": 48,
+      "display_radius": 48,
+      "height": 64,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "68": {
+      "name": "Arachnotron",
+      "class_name": "Arachnotron",
+      "sprite": "BSPIA2A8",
+      "radius": 64,
+      "display_radius": 64,
+      "height": 64,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "69": {
+      "name": "Hell Knight",
+      "class_name": "HellKnight",
+      "sprite": "BOS2A2C8",
+      "radius": 24,
+      "display_radius": 24,
+      "height": 64,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "70": {
+      "name": "Burning barrel",
+      "class_name": "BurningBarrel",
+      "sprite": "FCANA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 32,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "71": {
+      "name": "Pain Elemental",
+      "class_name": "PainElemental",
+      "sprite": "PAINA2A8",
+      "radius": 31,
+      "display_radius": 31,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "72": {
+      "name": "Commander Keen",
+      "class_name": "CommanderKeen",
+      "sprite": "KEENA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 72,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "73": {
+      "name": "Hanging victim, guts removed",
+      "class_name": "HangNoGuts",
+      "sprite": "HDB1A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 88,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "74": {
+      "name": "Hanging victim, guts and brain removed",
+      "class_name": "HangBNoBrain",
+      "sprite": "HDB2A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 88,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "75": {
+      "name": "Hanging torso, looking down",
+      "class_name": "HangTLookingDown",
+      "sprite": "HDB3A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 64,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "76": {
+      "name": "Hanging torso, open skull",
+      "class_name": "HangTSkull",
+      "sprite": "HDB4A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 64,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "77": {
+      "name": "Hanging torso, looking up",
+      "class_name": "HangTLookingUp",
+      "sprite": "HDB5A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 64,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "78": {
+      "name": "Hanging torso, brain removed",
+      "class_name": "HangTNoBrain",
+      "sprite": "HDB6A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 64,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "79": {
+      "name": "Pool of blood and guts",
+      "class_name": "ColonGibs",
+      "sprite": "POB1A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "80": {
+      "name": "Pool of blood",
+      "class_name": "SmallBloodPool",
+      "sprite": "POB2A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "81": {
+      "name": "Pool of brains",
+      "class_name": "BrainStem",
+      "sprite": "BRS1A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        255,
+        0,
+        0
+      ],
+      "group": "Decoration",
+      "decoration": true,
+      "angle": true
+    },
+    "82": {
+      "name": "Super Shotgun",
+      "class_name": "SuperShotgun",
+      "sprite": "SGN2A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 25,
+      "color": [
+        255,
+        255,
+        80
+      ],
+      "group": "Weapons",
+      "decoration": false,
+      "angle": true
+    },
+    "83": {
+      "name": "Megasphere",
+      "class_name": "Megasphere",
+      "sprite": "MEGAA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 40,
+      "color": [
+        80,
+        160,
+        255
+      ],
+      "group": "Powerups",
+      "decoration": false,
+      "angle": true
+    },
+    "84": {
+      "name": "Wolfenstein SS",
+      "class_name": "WolfensteinSS",
+      "sprite": "SSWVA2",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "85": {
+      "name": "Tall techno floor lamp",
+      "class_name": "TechLamp",
+      "sprite": "TLMPA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "86": {
+      "name": "Short techno floor lamp",
+      "class_name": "TechLamp2",
+      "sprite": "TLP2A0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "87": {
+      "name": "Monsters Target",
+      "class_name": "BossTarget",
+      "sprite": "internal:Target",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 32,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "88": {
+      "name": "Icon of Sin",
+      "class_name": "BossBrain",
+      "sprite": "BBRNA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "89": {
+      "name": "Monsters Spawner",
+      "class_name": "BossEye",
+      "sprite": "BOSFB0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 32,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "2001": {
+      "name": "Shotgun",
+      "class_name": "Shotgun",
+      "sprite": "SHOTA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 25,
+      "color": [
+        255,
+        255,
+        80
+      ],
+      "group": "Weapons",
+      "decoration": false,
+      "angle": true
+    },
+    "2002": {
+      "name": "Chaingun",
+      "class_name": "Chaingun",
+      "sprite": "MGUNA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 25,
+      "color": [
+        255,
+        255,
+        80
+      ],
+      "group": "Weapons",
+      "decoration": false,
+      "angle": true
+    },
+    "2003": {
+      "name": "Rocket launcher",
+      "class_name": "RocketLauncher",
+      "sprite": "LAUNA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 25,
+      "color": [
+        255,
+        255,
+        80
+      ],
+      "group": "Weapons",
+      "decoration": false,
+      "angle": true
+    },
+    "2004": {
+      "name": "Plasma gun",
+      "class_name": "PlasmaRifle",
+      "sprite": "PLASA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 25,
+      "color": [
+        255,
+        255,
+        80
+      ],
+      "group": "Weapons",
+      "decoration": false,
+      "angle": true
+    },
+    "2005": {
+      "name": "Chainsaw",
+      "class_name": "Chainsaw",
+      "sprite": "CSAWA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 25,
+      "color": [
+        255,
+        255,
+        80
+      ],
+      "group": "Weapons",
+      "decoration": false,
+      "angle": true
+    },
+    "2006": {
+      "name": "BFG9000",
+      "class_name": "BFG9000",
+      "sprite": "BFUGA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 30,
+      "color": [
+        255,
+        255,
+        80
+      ],
+      "group": "Weapons",
+      "decoration": false,
+      "angle": true
+    },
+    "2007": {
+      "name": "Ammo clip",
+      "class_name": "Clip",
+      "sprite": "CLIPA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        160,
+        100,
+        40
+      ],
+      "group": "Ammunition",
+      "decoration": false,
+      "angle": true
+    },
+    "2008": {
+      "name": "Shotgun shells",
+      "class_name": "Shell",
+      "sprite": "SHELA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        160,
+        100,
+        40
+      ],
+      "group": "Ammunition",
+      "decoration": false,
+      "angle": true
+    },
+    "2010": {
+      "name": "Rocket",
+      "class_name": "RocketAmmo",
+      "sprite": "ROCKA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 25,
+      "color": [
+        160,
+        100,
+        40
+      ],
+      "group": "Ammunition",
+      "decoration": false,
+      "angle": true
+    },
+    "2011": {
+      "name": "Stimpack",
+      "class_name": "Stimpack",
+      "sprite": "STIMA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        0,
+        0,
+        255
+      ],
+      "group": "Health and Armor",
+      "decoration": false,
+      "angle": true
+    },
+    "2012": {
+      "name": "Medikit",
+      "class_name": "Medikit",
+      "sprite": "MEDIA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 25,
+      "color": [
+        0,
+        0,
+        255
+      ],
+      "group": "Health and Armor",
+      "decoration": false,
+      "angle": true
+    },
+    "2013": {
+      "name": "Soulsphere",
+      "class_name": "Soulsphere",
+      "sprite": "SOULA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 45,
+      "color": [
+        80,
+        160,
+        255
+      ],
+      "group": "Powerups",
+      "decoration": false,
+      "angle": true
+    },
+    "2014": {
+      "name": "Health bonus",
+      "class_name": "HealthBonus",
+      "sprite": "BON1A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        0,
+        0,
+        255
+      ],
+      "group": "Health and Armor",
+      "decoration": false,
+      "angle": true
+    },
+    "2015": {
+      "name": "Armor bonus",
+      "class_name": "ArmorBonus",
+      "sprite": "BON2A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        0,
+        0,
+        255
+      ],
+      "group": "Health and Armor",
+      "decoration": false,
+      "angle": true
+    },
+    "2018": {
+      "name": "Green armor",
+      "class_name": "GreenArmor",
+      "sprite": "ARM1A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        0,
+        0,
+        255
+      ],
+      "group": "Health and Armor",
+      "decoration": false,
+      "angle": true
+    },
+    "2019": {
+      "name": "Blue armor",
+      "class_name": "BlueArmor",
+      "sprite": "ARM2A0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        0,
+        0,
+        255
+      ],
+      "group": "Health and Armor",
+      "decoration": false,
+      "angle": true
+    },
+    "2022": {
+      "name": "Invulnerability",
+      "class_name": "InvulnerabilitySphere",
+      "sprite": "PINVA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 30,
+      "color": [
+        80,
+        160,
+        255
+      ],
+      "group": "Powerups",
+      "decoration": false,
+      "angle": true
+    },
+    "2023": {
+      "name": "Berserk",
+      "class_name": "Berserk",
+      "sprite": "PSTRA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        80,
+        160,
+        255
+      ],
+      "group": "Powerups",
+      "decoration": false,
+      "angle": true
+    },
+    "2024": {
+      "name": "Invisibility",
+      "class_name": "BlurSphere",
+      "sprite": "PINSA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 45,
+      "color": [
+        80,
+        160,
+        255
+      ],
+      "group": "Powerups",
+      "decoration": false,
+      "angle": true
+    },
+    "2025": {
+      "name": "Radiation suit",
+      "class_name": "RadSuit",
+      "sprite": "SUITA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 60,
+      "color": [
+        80,
+        160,
+        255
+      ],
+      "group": "Powerups",
+      "decoration": false,
+      "angle": true
+    },
+    "2026": {
+      "name": "Computer map",
+      "class_name": "Allmap",
+      "sprite": "PMAPA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 35,
+      "color": [
+        80,
+        160,
+        255
+      ],
+      "group": "Powerups",
+      "decoration": false,
+      "angle": true
+    },
+    "2028": {
+      "name": "Floor lamp",
+      "class_name": "Column",
+      "sprite": "COLUA0",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 16,
+      "color": [
+        80,
+        255,
+        255
+      ],
+      "group": "Light sources",
+      "decoration": true,
+      "angle": true
+    },
+    "2035": {
+      "name": "Barrel",
+      "class_name": "ExplosiveBarrel",
+      "sprite": "BAR1A0",
+      "radius": 10,
+      "display_radius": 10,
+      "height": 32,
+      "color": [
+        0,
+        255,
+        255
+      ],
+      "group": "Obstacles",
+      "decoration": true,
+      "angle": true
+    },
+    "2045": {
+      "name": "Lite Amplification goggles",
+      "class_name": "Infrared",
+      "sprite": "PVISA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        80,
+        160,
+        255
+      ],
+      "group": "Powerups",
+      "decoration": false,
+      "angle": true
+    },
+    "2046": {
+      "name": "Box of Rockets",
+      "class_name": "RocketBox",
+      "sprite": "BROKA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 25,
+      "color": [
+        160,
+        100,
+        40
+      ],
+      "group": "Ammunition",
+      "decoration": false,
+      "angle": true
+    },
+    "2047": {
+      "name": "Cell charge",
+      "class_name": "Cell",
+      "sprite": "CELLA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        160,
+        100,
+        40
+      ],
+      "group": "Ammunition",
+      "decoration": false,
+      "angle": true
+    },
+    "2048": {
+      "name": "Box of Ammo",
+      "class_name": "ClipBox",
+      "sprite": "AMMOA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        160,
+        100,
+        40
+      ],
+      "group": "Ammunition",
+      "decoration": false,
+      "angle": true
+    },
+    "2049": {
+      "name": "Box of Shells",
+      "class_name": "ShellBox",
+      "sprite": "SBOXA0",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 16,
+      "color": [
+        160,
+        100,
+        40
+      ],
+      "group": "Ammunition",
+      "decoration": false,
+      "angle": true
+    },
+    "3001": {
+      "name": "Imp",
+      "class_name": "DoomImp",
+      "sprite": "TROOA2A8",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "3002": {
+      "name": "Demon",
+      "class_name": "Demon",
+      "sprite": "SARGA2A8",
+      "radius": 30,
+      "display_radius": 30,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "3003": {
+      "name": "Baron of Hell",
+      "class_name": "BaronOfHell",
+      "sprite": "BOSSA2A8",
+      "radius": 24,
+      "display_radius": 24,
+      "height": 64,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "3004": {
+      "name": "Former Human",
+      "class_name": "ZombieMan",
+      "sprite": "POSSA2A8",
+      "radius": 20,
+      "display_radius": 20,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "3005": {
+      "name": "Cacodemon",
+      "class_name": "Cacodemon",
+      "sprite": "HEADA2A8",
+      "radius": 31,
+      "display_radius": 31,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    },
+    "3006": {
+      "name": "Lost Soul",
+      "class_name": "LostSoul",
+      "sprite": "SKULA8A2",
+      "radius": 16,
+      "display_radius": 16,
+      "height": 56,
+      "color": [
+        255,
+        80,
+        80
+      ],
+      "group": "Monsters",
+      "decoration": false,
+      "angle": true
+    }
+  }
+}
