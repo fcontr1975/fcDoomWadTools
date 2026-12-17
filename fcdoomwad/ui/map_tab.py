@@ -13,8 +13,10 @@ from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 from ..core.maps.geometry import (
     apply_drag_stitch,
     clean_geometry,
+    cleanup_loose_geometry as cleanup_map_geometry,
     merge_coincident_vertices,
     merge_vertices,
+    repair_nested_sectors,
     split_all_linedefs_at_point,
     split_linedef,
     vertex_at,
@@ -1644,21 +1646,16 @@ class MapTab(ViewerTab):
     def _toggle_selection(self, element, include_things: bool = True) -> None:
         if element is None:
             return
-        if element in self.selected:
-            self.selected.remove(element)
-        else:
-            self.selected.add(element)
-            if element in self.selection_order:
-                self.selection_order.remove(element)
-            self.selection_order.append(element)
+        if element not in self.selected:
+            self.selected = {element}
+            self.selection_order = [element]
         if isinstance(element, MapSector):
             self._sync_sector_boundary_selection([element])
             if include_things and self.sync_things:
                 for thing in self._things_in_sector(element):
-                    if element in self.selected:
-                        self.selected.add(thing)
-                    else:
-                        self.selected.discard(thing)
+                    self.selected.add(thing)
+                    if thing not in self.selection_order:
+                        self.selection_order.append(thing)
         self._populate_properties()
         self._render()
 
@@ -1907,6 +1904,34 @@ class MapTab(ViewerTab):
         self.editor.prefs.set("map_view_mode", self.view_mode)
         self._render()
 
+    def set_view_mode(self, mode: str) -> None:
+        labels = {
+            "normal": "Normal",
+            "brightness": "Brightness",
+            "floors": "Floor Textures",
+            "ceilings": "Ceiling Textures",
+        }
+        if mode not in labels:
+            return
+        self.view_var.set(labels[mode])
+        self._view_mode_changed()
+
+    def toggle_draw_action(self) -> None:
+        self.draw_var.set(not self.draw_var.get())
+        self._toggle_draw()
+
+    def toggle_grid_action(self) -> None:
+        self.grid_var.set(not self.grid_var.get())
+        self._toggle_grid()
+
+    def toggle_snap_action(self) -> None:
+        self.snap_var.set(not self.snap_var.get())
+        self._toggle_snap()
+
+    def toggle_snap_geometry_action(self) -> None:
+        self.snap_geom_var.set(not self.snap_geom_var.get())
+        self._toggle_snap_geometry()
+
     def _toggle_highlight(self) -> None:
         self.show_highlight = not self.show_highlight
         self.editor.prefs.set("map_show_highlight", self.show_highlight)
@@ -2058,7 +2083,7 @@ class MapTab(ViewerTab):
         hit = self._hit_test(world_x, world_y)
         self.highlight = hit
         if hit is None:
-            if self.auto_clear_selection:
+            if self.auto_clear_selection and not (mods & (TK_SHIFT | TK_CONTROL)):
                 self.selected.clear()
                 self.selection_order.clear()
                 self._populate_properties()
@@ -2105,7 +2130,10 @@ class MapTab(ViewerTab):
                 else:
                     self._start_draw(world_x, world_y)
             else:
-                self._open_properties()
+                self.selected.clear()
+                self.selection_order.clear()
+                self._populate_properties()
+                self._render()
             return "break"
         if hit not in self.selected:
             self.selected = {
@@ -2331,8 +2359,6 @@ class MapTab(ViewerTab):
                     "things": "Drag thing(s)",
                 }.get(self._drag_kind, "Drag geometry")
                 self._after_edit(label, self._drag_before)
-            else:
-                self._open_properties()
             self._drag_start = None
             self._drag_initial.clear()
             self._drag_before = None
@@ -2501,6 +2527,25 @@ class MapTab(ViewerTab):
         self._mode_changed()
 
     def _on_key(self, event):
+        action, translated = self.editor.keybindings.translate_event(
+            event, "map2d"
+        )
+        if action is None:
+            global_action = self.editor.keybindings.action_for_event(
+                event, "global"
+            )
+            if global_action is not None:
+                self.editor.invoke_key_action(global_action)
+                return "break"
+            if self.editor.keybindings.is_unbound_default(event, "map2d"):
+                return "break"
+        elif action.handler is not None:
+            handler = getattr(self, action.handler, None)
+            if handler is not None:
+                handler(*action.args)
+                return "break"
+        elif translated is not None:
+            event = translated
         key = event.keysym.lower()
         mods = self._mods(event)
         ctrl = bool(mods & TK_CONTROL)
@@ -3290,6 +3335,40 @@ class MapTab(ViewerTab):
                 sync_two_sided_flag(line)
             ensure_front_sidedef(line)
 
+        new_polygon = [(vertex.x, vertex.y) for vertex in loop_vertices]
+        loop_edge_set = set(loop_edges)
+        for side in list(self.map.sidedefs):
+            if side.sector not in old_interior_sectors:
+                continue
+            line = side.line
+            if line is None or line in loop_edge_set:
+                continue
+            if line not in self.map.linedefs:
+                continue
+            midpoint_x = (line.v1.x + line.v2.x) * 0.5
+            midpoint_y = (line.v1.y + line.v2.y) * 0.5
+            if not point_in_polygon(midpoint_x, midpoint_y, new_polygon):
+                continue
+            set_sidedef_sector(self.map, side, new_sector)
+            sync_two_sided_flag(line)
+            if line not in new_sector.lines:
+                new_sector.lines.append(line)
+
+        def enclosed_survivor(sector: MapSector) -> bool:
+            for other in self.map.sectors:
+                if other is sector or other is new_sector:
+                    continue
+                if not other.sides:
+                    continue
+                for loop in self.map.sector_polygons(other):
+                    if not loop:
+                        continue
+                    x = sum(point[0] for point in loop) / len(loop)
+                    y = sum(point[1] for point in loop) / len(loop)
+                    if point_in_polygon(x, y, new_polygon):
+                        return True
+            return False
+
         for line in merged_lines:
             if line not in self.map.linedefs:
                 continue
@@ -3305,6 +3384,8 @@ class MapTab(ViewerTab):
                 side.sector is sector for side in self.map.sidedefs
             ):
                 continue
+            if enclosed_survivor(sector):
+                continue
             sector.sides.clear()
             sector.lines.clear()
             self.map.sectors.remove(sector)
@@ -3319,6 +3400,119 @@ class MapTab(ViewerTab):
         self.editor.set_status(
             f"Created a sector from {len(loop_edges)} linedefs"
         )
+
+    def cleanup_loose_geometry(self) -> None:
+        before = self.map.to_state()
+        stats = cleanup_map_geometry(self.map)
+        self.node_data_stale = True
+        self.selected = {
+            item for item in self.selected if self._element_in_map(item)
+        }
+        self.selection_order = [
+            item for item in self.selection_order if item in self.selected
+        ]
+        if self.highlight is not None and not self._element_in_map(self.highlight):
+            self.highlight = None
+        changed = any(stats.values())
+        if changed:
+            self._after_edit("Cleanup loose geometry", before)
+        else:
+            self._invalidate()
+            self._render()
+        self._populate_properties()
+        self.editor.set_status(
+            "Cleanup complete: "
+            f"{stats['vertices_removed']} vertices, "
+            f"{stats['linedefs_removed']} linedefs and "
+            f"{stats['sidedefs_removed']} sidedefs removed; "
+            f"{stats['references_repaired']} references repaired"
+        )
+
+    def _element_in_map(self, element) -> bool:
+        if isinstance(element, MapVertex):
+            return element in self.map.vertices
+        if isinstance(element, MapLinedef):
+            return element in self.map.linedefs
+        if isinstance(element, MapSidedef):
+            return element in self.map.sidedefs
+        if isinstance(element, MapSector):
+            return element in self.map.sectors
+        if isinstance(element, MapThing):
+            return element in self.map.things
+        return False
+
+    def show_repair_sectors(self) -> None:
+        sectors = list(self.map.sectors)
+        if not sectors:
+            messagebox.showinfo(
+                "Repair Sectors", "This map has no sectors to repair.",
+                parent=self,
+            )
+            return
+        dialog = tk.Toplevel(self)
+        dialog.title("Repair Sectors")
+        dialog.transient(self)
+        frame = ttk.Frame(dialog, padding=10)
+        frame.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(
+            frame,
+            text=(
+                "Select the sectors to repair. Fully enclosed child sectors "
+                "are re-sectored together with the outermost selected sector."
+            ),
+            wraplength=360,
+            justify=tk.LEFT,
+        ).pack(anchor=tk.W, pady=(0, 6))
+        listing = tk.Listbox(
+            frame, selectmode=tk.EXTENDED, exportselection=False, height=12,
+            width=46,
+        )
+        listing.pack(fill=tk.BOTH, expand=True)
+        for sector in sectors:
+            polygons = self.map.sector_polygons(sector)
+            listing.insert(
+                tk.END,
+                f"Sector {sector.id}  tag {sector.tag}  "
+                f"({len(polygons)} loop{'s' if len(polygons) != 1 else ''})",
+            )
+            if sector in self.selected:
+                listing.selection_set(tk.END)
+        if not listing.curselection():
+            for index in range(len(sectors)):
+                listing.selection_set(index)
+
+        def accept() -> None:
+            chosen = [sectors[index] for index in listing.curselection()]
+            if not chosen:
+                messagebox.showerror(
+                    "Repair Sectors", "Select at least one sector.",
+                    parent=dialog,
+                )
+                return
+            before = self.map.to_state()
+            repaired = repair_nested_sectors(self.map, chosen)
+            self.node_data_stale = True
+            if repaired:
+                self._after_edit(
+                    f"Repair sectors ({repaired} linedefs repaired)", before
+                )
+            self._populate_properties()
+            self._render()
+            self.editor.set_status(
+                f"Repair sectors complete: {repaired} linedefs repaired"
+            )
+            dialog.destroy()
+
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill=tk.X, pady=(8, 0))
+        ttk.Button(buttons, text="Repair", command=accept).pack(
+            side=tk.RIGHT, padx=2
+        )
+        ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(
+            side=tk.RIGHT, padx=2
+        )
+        dialog.bind("<Escape>", lambda _event: dialog.destroy())
+        dialog.bind("<Return>", lambda _event: accept())
 
     def _merge_selected_coincident_vertices(
         self, selected: Set[MapLinedef]

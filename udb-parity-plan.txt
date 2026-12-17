@@ -542,7 +542,8 @@ WheelUp=65530 WheelDown=65531, Shift/Ctrl/Alt prefixes are bitwise.
   Ctrl+Shift+wheel ellipse angle.
 
 2D view/selection:
-  LMB select/toggle; LMB drag marquee; MMB paint select; RMB edit/drag.
+  LMB select (clicking a selected element keeps it; empty clears selection);
+  LMB drag marquee; MMB paint select; RMB edit/drag.
   Double-LMB edit highlighted.
   Shift add; Ctrl subtract; Ctrl+Shift intersect; Alt things sync inversion.
   C clear selection; H highlight; B full brightness; Home fit; Space pan.
@@ -599,7 +600,9 @@ WheelUp=65530 WheelDown=65531, Shift/Ctrl/Alt prefixes are bitwise.
 - Synchronized Things Editing default ON. Alt inverts it for operations that
   include things.
 - Drag threshold: 5 px. Marquee threshold: 2 px; zero-area marquee = click.
-- Auto Clear Selection default OFF. AutoDrawOnEdit default ON.
+- Auto Clear Selection default ON in this workspace (opinionated user request;
+  UDB's default is OFF). Clicking empty space clears the 2D selection.
+  AutoDrawOnEdit default ON.
 - UDB view modes: Normal / Brightness / Floor Textures / Ceiling Textures.
   Selected sector fill depends on mode (floor selects floor part etc. in 3D).
 - UDB property dialogs are modal-ish but realtime; sidebar-only is not parity.
@@ -873,3 +876,12 @@ R8. Existing tests encode old behaviour (green sector fill, bracket direction,
             Context-local conflicts are rejected and
             movement modifiers/releases are covered by tests. No localization
             catalogs currently exist; action labels are centralized.
+2026-12-16  Recovered from the accidental mass-deletion incident. Restored the
+            missing parity test modules and repaired MapTab regressions: key
+            bindings route through the action manager, LMB keeps selected
+            elements and clears on empty clicks, RMB selects without opening a
+            duplicate properties dialog, Repair Sectors and Cleanup Loose
+            Geometry actions exist again, Make Sector re-sectors enclosed
+            geometry, and coplanar thing/floor picking prefers the floor.
+            Recreated udb-parity-checklist.txt for the manual side-by-side
+            pass. Full test suite green (175 passed, 1 optional-3D skip).

@@ -297,7 +297,7 @@ No Doom game data is included. The project currently has no final license
 decision; see the open decisions in `implementation-plan.txt`. The compact
 thing metadata table in `fcdoomwad/core/config/data/doom_things.json` contains
 names, sprite names and dimensions for interoperability; it was generated from
-Doom/Doom II game configuration definitions used by SLADE. The linedef names in
-`fcdoomwad/core/config/linedefs.py` were derived from the Doom game
-configuration definitions used by Ultimate Doom Builder. Review licensing and
-provenance before redistributing the project.
+the Doom/Doom II game configuration definitions used by Ultimate Doom Builder
+(and SLADE). The linedef names in `fcdoomwad/core/config/linedefs.py` were
+derived from the Doom game configuration definitions used by Ultimate Doom
+Builder. Review licensing and provenance before redistributing the project.

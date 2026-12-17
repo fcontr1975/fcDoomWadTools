@@ -749,6 +749,13 @@ Paths under this project are relative to /mnt/userdata/Repos/fcDoomWadTools/:
             WAD tabs and reports partial failures/cancellations. Tk regression
             coverage passes for save-all, close-all and undo-history display.
 
+2026-12-16  Recovered from the accidental mass-deletion incident. Restored
+            requirements, package init/version files, missing test modules and
+            the thing catalog. Preferences again persist external_editor and
+            lump_bookmarks (they had been filtered out on save), so P1.5
+            bookmarks and P1.6 external editing survive restarts. Existing
+            P1.x tests pass; full suite 175 passed, 1 optional-3D skip.
+
 ================================================================================
 END OF PLAN
 ================================================================================

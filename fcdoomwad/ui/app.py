@@ -338,58 +338,6 @@ class FCWadEditor:
             self.notebook.select(tabs[(current + 1) % len(tabs)])
         return "break"
 
-    def previous_tab(self, _event=None) -> Optional[str]:
-        tabs = list(self.notebook.tabs())
-        if len(tabs) > 1:
-            current = self.notebook.index(self.notebook.select())
-            self.notebook.select(tabs[(current - 1) % len(tabs)])
-        return "break"
-
-    def _dispatch_global_key(self, event) -> Optional[str]:
-        if self._focus_outside_editor():
-            return None
-        action = self.keybindings.action_for_event(event, "global")
-        if action is None:
-            return None
-        if self._text_focused() and action.action_id in {
-            "app.undo", "app.copy", "app.cut", "app.paste", "app.select_all"
-        }:
-            return None
-        self.invoke_key_action(action)
-        return "break"
-
-    def invoke_key_action(self, action: KeyAction, target=None) -> None:
-        if action.context == "global":
-            handler = getattr(self, action.handler or "", None)
-            if handler is not None:
-                handler(*action.args)
-            return
-        tab = target if target is not None else self.active_tab()
-        valid = (
-            action.context == "map2d" and isinstance(tab, MapTab)
-        ) or (
-            action.context == "visual3d" and isinstance(tab, Map3DTab)
-        )
-        if not valid:
-            return
-        handler = getattr(tab, action.handler or "", None)
-        if handler is not None:
-            handler(*action.args)
-
-    def next_tab(self, _event=None) -> Optional[str]:
-        tabs = list(self.notebook.tabs())
-        if len(tabs) > 1:
-            current = self.notebook.index(self.notebook.select())
-            self.notebook.select(tabs[(current + 1) % len(tabs)])
-        return "break"
-
-    def previous_tab(self, _event=None) -> Optional[str]:
-        tabs = list(self.notebook.tabs())
-        if len(tabs) > 1:
-            current = self.notebook.index(self.notebook.select())
-            self.notebook.select(tabs[(current - 1) % len(tabs)])
-        return "break"
-
     def _setup_file_drop(self) -> None:
         if TkinterDnD is None or not hasattr(self.root, "drop_target_register"):
             return

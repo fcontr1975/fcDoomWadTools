@@ -4,7 +4,7 @@ FC DOOM WAD TOOLS - IMPLEMENTATION PLAN
 Project:        fcDoomWadTools - Doom WAD editor (Python + Tkinter)
 Plan version:   1.1
 Created:        2026-12-14
-Last updated:   2026-12-16 (configurable keyboard actions)
+Last updated:   2026-12-16 (recovery after accidental deletion; suite green)
 Current phase:  Phase 7 verification/parity hardening; Phase 10 Doom visual
                 editing is partly implemented; UDMF/Hexen remain pending.
 Document owner: Whoever is actively implementing. Update this file as work lands.
@@ -1803,6 +1803,24 @@ PROGRESS LOG
             prompts are available, and active WAD undo history is exposed from
             the Edit menu. Save All deduplicates shared WADs across viewer tabs
             and reports partial failures. Tk lifecycle regressions pass.
+2026-12-16  Recovered from an accidental mass deletion (third-party AI tool).
+            The following had been deleted and were restored or regenerated:
+            requirements.txt, requirements-3d.txt, requirements-dev.txt,
+            .gitignore, pytest.ini, package __init__/version modules,
+            fcdoomwad/core/config/data/doom_things.json (generated from the
+            local UDB Doom/Doom II thing configs), test-assets/mmm-combo.wad,
+            udb-parity-checklist.txt, and the 22 missing core test modules.
+            Code regressions repaired: MapTab key rebinding now flows through
+            the action manager; LMB no longer toggles selection off and empty
+            clicks honour Auto Clear Selection; RMB no longer opens a duplicate
+            properties dialog; restored MapTab Repair Sectors, Cleanup Loose
+            Geometry, draw/grid/snap toggles and view-mode actions; restored
+            Make Sector resectoring of enclosed geometry; 3D picking prefers
+            structural surfaces on coplanar thing/floor ties; preferences keep
+            external_editor and lump_bookmarks; duplicate app.py methods removed.
+            Initialized a git repository and committed the surviving baseline
+            before repairs. Full pytest suite: 175 passed, 1 skipped (optional
+            3D backend). Manual UDB/GLX/source-port QA remains open.
 
 --------------------------------------------------------------------------------
 APPENDIX A - DOOM BINARY STRUCTURES (LITTLE-ENDIAN)

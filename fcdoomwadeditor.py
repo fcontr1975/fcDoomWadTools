@@ -10,6 +10,7 @@ from pathlib import Path
 
 from fcdoomwad.prefs import Preferences
 from fcdoomwad.ui.app import FCWadEditor, TkinterDnD
+from fcdoomwad.version import __version__
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -21,7 +22,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--options", help="Path to options.cfg (default: next to the package)"
     )
     parser.add_argument(
-        "--version", action="version", version="fcDoomWadTools 0.1.0"
+        "--version", action="version", version=f"fcDoomWadTools {__version__}"
     )
     return parser
 

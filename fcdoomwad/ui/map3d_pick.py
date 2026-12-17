@@ -496,7 +496,18 @@ class VisualPickScene:
                             continue
                         if t > max_distance:
                             continue
-                        if t < result.distance:
+                        better = t < result.distance - 1e-6
+                        if not better and abs(t - result.distance) <= 1e-6:
+                            # A thing resting on a floor shares its hit plane;
+                            # prefer the structural surface when aiming down or
+                            # up at it.
+                            if (
+                                result.surface is not None
+                                and result.surface.kind == "thing"
+                                and surface.kind != "thing"
+                            ):
+                                better = True
+                        if better:
                             result.surface = surface
                             result.distance = t
                             result.point = point

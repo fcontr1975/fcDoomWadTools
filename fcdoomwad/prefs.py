@@ -41,6 +41,8 @@ DEFAULTS: Dict[str, Any] = {
     "backup_on_save": True,
     "undo_limit": DEFAULT_UNDO_LIMIT,
     "auto_fit_images": True,
+    "external_editor": "",
+    "lump_bookmarks": [],
     "keybinds": {},
     "map_show_grid": True,
     "map_snap_to_grid": True,
@@ -49,7 +51,7 @@ DEFAULTS: Dict[str, Any] = {
     "map_show_highlight": True,
     "map_full_brightness": False,
     "map_dynamic_grid": True,
-    "map_auto_clear_selection": False,
+    "map_auto_clear_selection": True,
     "map_select_touching": False,
     "map_sync_things": True,
     "map_auto_draw_on_edit": True,
@@ -145,9 +147,17 @@ class Preferences:
             "game_arguments",
             "node_builder_path",
             "node_builder_command",
+            "external_editor",
         ):
             value = result.get(key)
             result[key] = value if isinstance(value, str) else ""
+
+        bookmarks = result.get("lump_bookmarks")
+        if not isinstance(bookmarks, list):
+            bookmarks = []
+        result["lump_bookmarks"] = [
+            entry for entry in bookmarks if isinstance(entry, dict)
+        ][-100:]
 
         resources = result.get("resource_wads")
         if not isinstance(resources, list):
