@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from .safe_fs import trash_best_effort
+
 
 class ExternalEditSession:
     def __init__(self, lump_name: str, data: bytes, suffix: str = ".lmp") -> None:
@@ -15,8 +17,10 @@ class ExternalEditSession:
             char if char.isalnum() or char in "._-" else "_"
             for char in lump_name
         ).strip("._") or "lump"
-        self.directory = tempfile.TemporaryDirectory(prefix="fcdoomwad-external-")
-        self.path = Path(self.directory.name) / f"{safe_name}{suffix}"
+        self.directory = Path(
+            tempfile.mkdtemp(prefix="fcdoomwad-external-")
+        )
+        self.path = self.directory / f"{safe_name}{suffix}"
         self.path.write_bytes(data)
         self.last_signature = self.signature()
 
@@ -52,4 +56,6 @@ class ExternalEditSession:
             raise RuntimeError(f"Could not start external editor: {exc}") from exc
 
     def close(self) -> None:
-        self.directory.cleanup()
+        if self.directory is not None:
+            trash_best_effort(self.directory)
+            self.directory = None

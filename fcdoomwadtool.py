@@ -38,6 +38,7 @@ from fcdoomwad.core.namespaces import compute_namespaces, namespace_label
 from fcdoomwad.core.palette import PaletteSet
 from fcdoomwad.core.wad import Lump, WadFile, lump_name_from_filename
 from fcdoomwad.errors import FCError, GfxError, WadError
+from fcdoomwad.safe_fs import write_bytes_preserving
 
 _CONVERT_TARGETS = {
     "patch": PATCH,
@@ -193,7 +194,7 @@ def cmd_extract(args) -> int:
         return 1
     index = indices[args.index]
     output = Path(args.output)
-    output.write_bytes(wad.lumps[index].data)
+    write_bytes_preserving(output, wad.lumps[index].data)
     print(f"Extracted {wad.lumps[index].name} ({wad.lumps[index].size} bytes) to {output}")
     return 0
 

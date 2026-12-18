@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
 from ...errors import MapError
+from ...safe_fs import trash_best_effort
 from ..wad import Lump, WadFile
 
 NODE_LUMP_NAMES = (
@@ -80,8 +81,8 @@ class NodeBuilder:
     ) -> NodeBuildResult:
         if not self.available:
             raise MapError(f"Node builder executable not found: {self.executable}")
-        with tempfile.TemporaryDirectory(prefix="fcdoomwad-nodes-") as temp:
-            temp_dir = Path(temp)
+        temp_dir = Path(tempfile.mkdtemp(prefix="fcdoomwad-nodes-"))
+        try:
             input_path = temp_dir / "input.wad"
             output_path = temp_dir / "output.wad"
             lumps: List[Lump] = [Lump.create(marker_name)]
@@ -142,6 +143,8 @@ class NodeBuilder:
                 stdout=completed.stdout,
                 stderr=completed.stderr,
             )
+        finally:
+            trash_best_effort(temp_dir)
 
 
 def find_node_builder(prefs) -> Optional[NodeBuilder]:

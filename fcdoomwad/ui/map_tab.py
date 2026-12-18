@@ -5024,19 +5024,13 @@ class MapTab(ViewerTab):
             try:
                 temp_wad.save(create_backup=False)
             except Exception as exc:
-                try:
-                    Path(temporary).unlink(missing_ok=True)
-                except OSError:
-                    pass
+                trash_best_effort(temporary)
                 messagebox.showerror("Test From Here", str(exc), parent=self)
                 return
             try:
                 process = launch_game(self.editor.prefs, temp_wad)
             except LaunchError as exc:
-                try:
-                    Path(temporary).unlink(missing_ok=True)
-                except OSError:
-                    pass
+                trash_best_effort(temporary)
                 messagebox.showerror("Test From Here", str(exc), parent=self)
                 return
             process._temp_wad_path = temporary  # type: ignore[attr-defined]

@@ -64,6 +64,15 @@ roadmap and current status.
   - Unknown lumps and untouched lump bytes are preserved.
   - Map saves repair stale sector/sidedef reference caches; Map Analysis
     reports them and offers a repair action.
+  - No production code deletes files. Replaced files are copied to a
+    recoverable trash directory first, directory archives move their old tree
+    to trash, and temporary artifacts are moved to trash or left in place.
+    Exports also preserve any existing destination file before replacing it.
+    Trash is never purged automatically; it lives in
+    `$XDG_DATA_HOME/fcDoomWadTools/trash` (or
+    `~/.local/share/fcDoomWadTools/trash`) unless
+    `$FCDOOMWAD_TRASH_DIR` is set. If an item cannot be moved safely, the
+    operation fails rather than deleting it.
 - Map editing (Doom binary format):
   - UDB-style 2D view: adaptive grid (powers of two from 1 to 1024),
     zoom-at-cursor, Space panning, hover highlight, UDB selection colours,

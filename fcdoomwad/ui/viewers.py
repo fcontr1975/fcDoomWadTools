@@ -12,6 +12,7 @@ from typing import Callable, List, Optional
 from PIL import Image, ImageTk
 
 from ..external_edit import ExternalEditSession
+from ..safe_fs import save_image_preserving, write_bytes_preserving
 from ..core.palette import PaletteSet
 from ..core.palette_io import (
     load_palette_file,
@@ -243,7 +244,7 @@ class ImageViewerTab(ViewerTab):
         if not path:
             return
         try:
-            image.save(path, format="PNG")
+            save_image_preserving(path, image, "PNG")
         except OSError as exc:
             messagebox.showerror("Export PNG", str(exc), parent=self)
             return
@@ -843,7 +844,7 @@ class PaletteViewerTab(ViewerTab):
                 payload = palette_to_image_png(colors)
             else:
                 payload = bytes(channel for color in colors for channel in color)
-            Path(path).write_bytes(payload)
+            write_bytes_preserving(path, payload)
         except (OSError, GfxError) as exc:
             messagebox.showerror("Export Palette", str(exc), parent=self)
             return

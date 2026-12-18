@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import os
-import shutil
 import tempfile
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Optional
 
+from ..safe_fs import (
+    move_to_trash,
+    replace_file,
+    trash_best_effort,
+)
 from ..undo import ListSnapshotCommand, UndoStack
 
 
@@ -291,12 +295,9 @@ class ZipArchive:
                     if isinstance(external_attr, int):
                         info.external_attr = external_attr
                     zf.writestr(info, entry.data)
-            os.replace(temp, target)
+            replace_file(temp, target)
         except (OSError, zipfile.BadZipFile, RuntimeError) as exc:
-            try:
-                temp.unlink(missing_ok=True)
-            except OSError:
-                pass
+            trash_best_effort(temp)
             raise ArchiveError(f"Could not save ZIP archive: {exc}") from exc
         self.path = target
         self.undo.mark_saved()
@@ -385,38 +386,78 @@ class DirectoryArchive:
         if root is None:
             raise ArchiveError("No directory path has been set")
         root = root.resolve()
-        root.parent.mkdir(parents=True, exist_ok=True)
-        staging = Path(tempfile.mkdtemp(prefix=root.name + ".", dir=str(root.parent)))
-        backup = Path(tempfile.mkdtemp(prefix=root.name + ".", dir=str(root.parent)))
+        cwd = Path.cwd().resolve()
+        protected = {Path(root.anchor).resolve()}
         try:
-            if root.exists():
-                if not root.is_dir():
-                    raise ArchiveError(f"Cannot replace non-directory: {root}")
-                shutil.copytree(root, backup, dirs_exist_ok=True, symlinks=True)
-
+            protected.add(Path.home().resolve())
+        except (OSError, RuntimeError):
+            pass
+        if root in protected:
+            raise ArchiveError(
+                f"Refusing to save a directory archive over {root}"
+            )
+        if root == cwd or cwd.is_relative_to(root):
+            raise ArchiveError(
+                "Refusing to save a directory archive over the current "
+                "working directory"
+            )
+        if root.exists() and not root.is_dir():
+            raise ArchiveError(f"Cannot replace non-directory: {root}")
+        root.parent.mkdir(parents=True, exist_ok=True)
+        staging: Optional[Path] = Path(
+            tempfile.mkdtemp(prefix=root.name + ".", dir=str(root.parent))
+        )
+        old_in_trash: Optional[Path] = None
+        try:
             for entry in self.entries:
+                safe = ZipArchive.safe_path(entry.path)
                 if entry.is_dir:
-                    (staging / entry.path.rstrip("/")).mkdir(parents=True, exist_ok=True)
+                    (staging / safe).mkdir(parents=True, exist_ok=True)
                     continue
-                target = staging / entry.path
+                target = staging / safe
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(entry.data)
 
             if root.exists():
-                shutil.rmtree(root)
-            staging.replace(root)
-            staging = Path("")
-        except (OSError, ArchiveError) as exc:
+                old_in_trash = move_to_trash(root, require_move=True)
+                if old_in_trash is None:
+                    raise ArchiveError(
+                        "Could not move the old directory to trash"
+                    )
             if root.exists():
-                shutil.rmtree(root, ignore_errors=True)
-            if backup.exists():
-                shutil.copytree(backup, root, dirs_exist_ok=True, symlinks=True)
-            raise ArchiveError(f"Could not save directory archive: {exc}") from exc
+                raise ArchiveError(
+                    "The target directory appeared while saving; it was left "
+                    "untouched"
+                )
+            try:
+                os.replace(staging, root)
+            except OSError as exc:
+                if old_in_trash is not None and not root.exists():
+                    try:
+                        os.replace(old_in_trash, root)
+                        old_in_trash = None
+                    except OSError:
+                        raise ArchiveError(
+                            "Could not install the new directory and the old "
+                            f"content is preserved in trash at {old_in_trash}"
+                        ) from exc
+                raise ArchiveError(
+                    f"Could not install the new directory: {exc}"
+                ) from exc
+            staging = None
+        except (OSError, ArchiveError) as exc:
+            if old_in_trash is not None and not root.exists():
+                try:
+                    os.replace(old_in_trash, root)
+                    old_in_trash = None
+                except OSError:
+                    pass
+            raise ArchiveError(
+                f"Could not save directory archive: {exc}"
+            ) from exc
         finally:
-            if staging and staging.exists():
-                shutil.rmtree(staging, ignore_errors=True)
-            if backup.exists():
-                shutil.rmtree(backup, ignore_errors=True)
+            if staging is not None:
+                trash_best_effort(staging)
 
         self.path = root
         self.undo.mark_saved()

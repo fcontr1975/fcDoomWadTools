@@ -2170,7 +2170,6 @@ def test_udb_test_from_position_builds_full_temp_wad(
     assert temp.find_lump("MAP01") >= 0
     assert temp.find_lump("FLOOR1") >= 0
     assert temp.find_lump("PATCH1") >= 0
-    Path(path).unlink(missing_ok=True)
     map_tab.map_undo.mark_saved()
     tab.wad.undo.mark_saved()
     close_tabs(editor)

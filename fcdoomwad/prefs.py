@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from .safe_fs import replace_file, trash_best_effort
 
 DEFAULT_UNDO_LIMIT = 500
 DEFAULT_ICON_SIZE = 128
@@ -110,17 +113,24 @@ class Preferences:
 
     def save(self) -> None:
         self.data = self._normalize(self.data)
+        temp_name = ""
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            temp = self.path.with_name(self.path.name + ".tmp")
-            temp.write_text(
-                json.dumps(self.data, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
+            fd, temp_name = tempfile.mkstemp(
+                prefix=self.path.name + ".", suffix=".tmp", dir=str(self.path.parent)
             )
-            os.replace(temp, self.path)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(
+                    json.dumps(self.data, indent=2, sort_keys=True) + "\n"
+                )
+                handle.flush()
+                os.fsync(handle.fileno())
+            replace_file(temp_name, self.path)
+            temp_name = ""
         except OSError:
-            # Preferences are not critical; do not crash the editor.
-            pass
+            # Preferences are not critical; never delete the previous file.
+            if temp_name:
+                trash_best_effort(temp_name)
 
     def _normalize(self, data: Dict[str, Any]) -> Dict[str, Any]:
         result = dict(DEFAULTS)

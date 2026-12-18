@@ -48,6 +48,7 @@ from ..core.namespaces import compute_namespaces, namespace_label, split_marker
 from ..core.wad import Lump, WadFile, lump_name_from_filename, normalized_name
 from ..errors import WadError
 from ..launch import LaunchError, launch_game
+from ..safe_fs import trash_best_effort, write_bytes_preserving
 from ..util import ensure_unique_path, format_size
 from .lump_preview import (
     render_colormap_preview,
@@ -1632,7 +1633,7 @@ class WadTab(tk.Frame):
             name = safe_export_name(lump.name, index)
             target = ensure_unique_path(folder_path / (name + suffix))
             try:
-                target.write_bytes(lump.data)
+                write_bytes_preserving(target, lump.data)
                 count += 1
             except OSError as exc:
                 failures.append(f"{lump.name}: {exc}")
@@ -1706,10 +1707,7 @@ class WadTab(tk.Frame):
             else:
                 temporary = getattr(process, "_temp_wad_path", None)
                 if temporary:
-                    try:
-                        Path(temporary).unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                    trash_best_effort(temporary)
         self._game_processes = remaining
         if self._game_processes:
             self._schedule_game_reap()

@@ -11,6 +11,11 @@ from pathlib import Path
 from typing import Iterable, List, Optional, Sequence
 
 from ..errors import WadBoundsError, WadError, WadFormatError
+from ..safe_fs import (
+    copy_file_preserving,
+    replace_file,
+    trash_best_effort,
+)
 from ..undo import ListSnapshotCommand, UndoStack
 
 WAD_HEADER = struct.Struct("<4sii")
@@ -274,7 +279,7 @@ class WadFile:
         backup_path = target.with_name(target.name + ".bak")
         if create_backup and existed:
             try:
-                shutil.copy2(target, backup_path)
+                copy_file_preserving(target, backup_path)
             except OSError as exc:
                 raise WadError(f"Could not create backup {backup_path}: {exc}") from exc
 
@@ -299,7 +304,11 @@ class WadFile:
                     os.chmod(temp_name, 0o644)
                 except OSError:
                     pass
-            os.replace(temp_name, target)
+            replace_file(
+                temp_name,
+                target,
+                preserve=not (create_backup and existed),
+            )
             temp_name = ""
         except OSError as exc:
             raise WadError(f"Could not save {target}: {exc}") from exc
@@ -310,10 +319,7 @@ class WadFile:
                 except OSError:
                     pass
             if temp_name:
-                try:
-                    os.unlink(temp_name)
-                except OSError:
-                    pass
+                trash_best_effort(temp_name)
 
         self.path = target
         offset = 12

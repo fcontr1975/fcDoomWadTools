@@ -29,3 +29,4 @@ test-assets/
 *.pk3
 *.PK3
 !tests/fixtures/*.wad
+.fcdoomwad-trash/
